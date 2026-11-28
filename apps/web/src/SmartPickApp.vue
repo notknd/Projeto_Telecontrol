@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { api, nodeFallback, type Collection, type HistoryEntry, type Order, type PersistedRoute, type Product, type Route, type Warehouse } from "./services/api";
 import type { AuthUser } from "./services/auth";
 import WarehouseMap from "./components/WarehouseMap.vue";
@@ -29,6 +29,7 @@ const tabs = computed(() => {
 });
 const page = ref("dashboard"),
   busy = ref(false),
+  hasLoaded = ref(false),
   error = ref(""),
   notice = ref("");
 const products = ref<Product[]>([]),
@@ -39,7 +40,11 @@ const products = ref<Product[]>([]),
   warehouse = ref<Warehouse>({ nodes: [], edges: [] });
 const selectedId = ref(""),
   search = ref(""),
+  orderProductSearch = ref(""),
   statusFilter = ref("");
+const productFormOpen = ref(false),
+  orderFormOpen = ref(false),
+  quantitiesToCollect = ref<Record<string, number>>({});
 const selected = computed(() =>
   orders.value.find((o) => o.id === selectedId.value),
 );
@@ -63,6 +68,36 @@ const pending = computed(() =>
 const active = computed(() =>
   orders.value.filter((o) => o.status === "COLLECTING"),
 );
+const completedCount = computed(
+  () => orders.value.filter((order) => order.status === "COMPLETED").length,
+);
+const routeComparison = computed(() => {
+  const distances = orders.value.flatMap((order) => {
+    if (order.status !== "COMPLETED") return [];
+    const route = routesByOrder.value[order.id] ?? order.routes.find(
+      (candidate) => candidate.conventionalDistanceMeters !== null,
+    );
+    return route?.conventionalDistanceMeters != null
+      ? [{ difference: route.conventionalDistanceMeters - route.totalDistanceMeters }]
+      : [];
+  });
+  return distances.length
+    ? {
+        difference: distances.reduce((sum, item) => sum + item.difference, 0),
+        count: distances.length,
+      }
+    : null;
+});
+const canManageWarehouse = computed(() => props.currentUser.role === "ADMIN");
+type DashboardAction =
+  | { label: string; kind: "order"; order: Order }
+  | { label: string; kind: "page"; page: "orders" | "map" };
+const dashboardAction = computed<DashboardAction>(() => {
+  if (active.value[0]) return { label: `Continuar coleta ${active.value[0].code}`, kind: "order", order: active.value[0] };
+  if (pending.value[0]) return { label: `Preparar pedido ${pending.value[0].code}`, kind: "order", order: pending.value[0] };
+  if (tabs.value.some((tab) => tab[0] === "orders")) return { label: "Criar pedido", kind: "page", page: "orders" };
+  return { label: "Consultar planta do armazém", kind: "page", page: "map" };
+});
 const historySearch = ref("");
 const history = computed(() => historyEntries.value.filter((entry) => entry.order.code.toLowerCase().includes(historySearch.value.toLowerCase())));
 const nodeFor = (id: string) => warehouse.value.nodes.find((node) => node.id === id) ?? products.value.find((product) => product.warehouseNodeId === id)?.warehouseNode ?? nodeFallback(id);
@@ -75,6 +110,12 @@ const filteredProducts = computed(() =>
         .includes(search.value.toLowerCase()),
   ),
 );
+const orderProducts = computed(() => {
+  const term = orderProductSearch.value.trim().toLowerCase();
+  return products.value.filter((product) => product.isActive &&
+    (!term || `${product.sku} ${product.name}`.toLowerCase().includes(term))
+  );
+});
 const filteredOrders = computed(() =>
   orders.value.filter(
     (o) => !statusFilter.value || o.status === statusFilter.value,
@@ -177,6 +218,7 @@ async function refresh() {
   }));
   routesByOrder.value = loadedRoutes;
   collectionsByOrder.value = loadedCollections;
+  hasLoaded.value = true;
   if (!selected.value)
     selectedId.value = orders.value.find((x) => x.status === "COLLECTING")?.id ?? orders.value[0]?.id ?? "";
 }
@@ -239,6 +281,7 @@ function openHistoryEntry(entry: HistoryEntry) {
   openOrder(order);
 }
 function editProduct(p?: Product) {
+  productFormOpen.value = true;
   editingId.value = p?.id ?? "";
   productDraft.value = p
     ? {
@@ -252,14 +295,34 @@ function editProduct(p?: Product) {
       }
     : blankProduct();
 }
+function closeProductForm() {
+  productFormOpen.value = false;
+  editingId.value = "";
+  productDraft.value = blankProduct();
+}
+function openOrderForm() {
+  orderFormOpen.value = true;
+  void nextTick(() => orderCodeInput.value?.focus());
+}
+function setQuantityToCollect(id: string, event: Event) {
+  quantitiesToCollect.value[id] = Number((event.target as HTMLInputElement).value);
+}
+function runDashboardAction() {
+  const action = dashboardAction.value;
+  if (action.kind === "order") openOrder(action.order);
+  else if (action.page === "orders") {
+    page.value = "orders";
+    openOrderForm();
+  }
+  else page.value = action.page;
+}
 const saveProduct = () => {
   const productId = editingId.value;
   return perform(async () => {
     const input = { ...productDraft.value, category: productDraft.value.category.trim() || null };
     if (productId) await api.updateProduct(productId, input);
     else await api.createProduct(input);
-    productDraft.value = blankProduct();
-    editingId.value = "";
+    closeProductForm();
     await refresh();
   }, productId ? "Produto atualizado." : "Produto criado.");
 };
@@ -287,6 +350,8 @@ async function createOrder() {
     selectedId.value = o.id;
     quantities.value = {};
     orderCode.value = "";
+    orderProductSearch.value = "";
+    orderFormOpen.value = false;
     await refresh();
     page.value = "route";
   }, "Pedido criado.");
@@ -318,19 +383,25 @@ const start = () =>
       if (currentRoute) currentRoute.status = "IN_USE";
     }
   }, "Coleta iniciada.");
-const confirmItem = (id: string) =>
-  perform(async () => {
-    const c = collection.value;
+function confirmItem(id: string) {
+  const c = collection.value;
+  const item = c?.items.find((entry) => entry.orderItemId === id);
+  const remaining = item ? item.requestedQuantity - item.collectedQuantity : 0;
+  const amount = quantitiesToCollect.value[id] ?? remaining;
+  if (!item || !Number.isInteger(amount) || amount < 1 || amount > remaining) {
+    error.value = `Informe uma quantidade inteira entre 1 e ${remaining}.`;
+    return;
+  }
+  return perform(async () => {
     if (!c) throw new Error("Não há coleta ativa para este pedido.");
-    const i = c.items.find((item) => item.orderItemId === id || selected.value?.items.find((orderItem) => orderItem.id === id)?.id === item.orderItemId);
-    if (!i) throw new Error("Item não encontrado na coleta.");
-    const result = await api.collect(c.id, i.id, i.requestedQuantity);
-    i.collectedQuantity = result.item.collectedQuantity;
-    if (result.item.collectedAt) i.collectedAt = result.item.collectedAt;
+    const result = await api.collect(c.id, item.id, item.collectedQuantity + amount);
+    item.collectedQuantity = result.item.collectedQuantity;
+    if (result.item.collectedAt) item.collectedAt = result.item.collectedAt;
+    quantitiesToCollect.value[id] = Math.max(0, result.item.requestedQuantity - result.item.collectedQuantity);
     const current = orders.value.find((order) => order.id === selectedId.value);
     if (current) {
       current.status = result.orderStatus;
-      const orderItem = current.items.find((item) => item.id === i.orderItemId);
+      const orderItem = current.items.find((entry) => entry.id === item.orderItemId);
       if (orderItem) orderItem.collectedQuantity = result.item.collectedQuantity;
     }
     products.value = await api.products();
@@ -347,7 +418,8 @@ const confirmItem = (id: string) =>
       historyEntries.value = await api.history();
       page.value = "history";
     }
-  }, "Quantidade confirmada.");
+  }, "Quantidade registrada.");
+}
 const finish = () =>
   perform(async () => {
     if (!collection.value) throw new Error("Não há coleta ativa para concluir.");
@@ -568,15 +640,16 @@ onUnmounted(() => {
             <p>Gestão de pedidos, estoque e deslocamento · CD Principal</p>
           </div>
           <div v-if="page === 'dashboard'" class="title-actions">
-            <button class="btn light" @click="page = 'orders'">
-              Emitir Pedido</button
-            ><button class="btn light" @click="page = 'route'">
-              Roteirizar Pedidos
+            <button class="btn primary" :disabled="busy" @click="runDashboardAction">
+              {{ dashboardAction.label }}
             </button>
           </div>
         </div>
-        <div v-if="busy" class="notice" role="status">
-          Processando… Aguarde a confirmação.
+        <div v-if="busy && !hasLoaded" class="notice" role="status">
+          Carregando pedidos, produtos e planta do armazém…
+        </div>
+        <div v-else-if="busy" class="notice" role="status">
+          Processando operação…
         </div>
         <div v-if="error" class="notice error" role="alert">{{ error }}</div>
         <div v-if="notice" class="notice success" role="status">
@@ -597,16 +670,14 @@ onUnmounted(() => {
               }}</span>
             </div>
             <div class="kpi-cell">
-              <span class="kpi-head">Pedidos expedidos</span
-              ><strong class="kpi-val">{{
-                orders.filter((o) => o.status === "COMPLETED").length
-              }}</strong
+              <span class="kpi-head">Pedidos concluídos</span
+              ><strong class="kpi-val">{{ completedCount }}</strong
               ><span class="kpi-sub">Ordens finalizadas</span>
             </div>
             <div class="kpi-cell">
-              <span class="kpi-head">Redução de deslocamento</span
-              ><strong class="kpi-val">—</strong
-              ><span class="kpi-sub">A API atual informa apenas a distância otimizada.</span>
+              <span class="kpi-head">Saldo vs. referência</span
+              ><strong class="kpi-val">{{ routeComparison ? `${routeComparison.difference > 0 ? '+' : ''}${number(routeComparison.difference)} m` : '—' }}</strong
+              ><span class="kpi-sub">{{ routeComparison ? `Em ${routeComparison.count} coletas concluídas com comparação.` : 'Sem comparações concluídas ainda.' }}</span>
             </div>
           </div>
           <div class="split-layout">
@@ -667,8 +738,8 @@ onUnmounted(() => {
                     </tr>
                   </tbody>
                 </table>
-                <p v-if="!pending.length" class="empty">
-                  Nenhum pedido aguardando coleta.
+                <p v-if="hasLoaded && !pending.length" class="empty">
+                  Não há pedidos aguardando coleta.
                 </p>
               </div>
             </section>
@@ -676,7 +747,9 @@ onUnmounted(() => {
               <section class="card">
                 <div class="card-head">
                   <h2>Execução em Campo</h2>
-                  <span class="status-dot"></span>
+                  <span class="status-label" role="status" :class="{ active: active.length }">
+                    {{ active.length ? "Coleta ativa" : "Sem coleta ativa" }}
+                  </span>
                 </div>
                 <div class="pad">
                   <template v-if="active.length"
@@ -693,8 +766,8 @@ onUnmounted(() => {
                     ><p class="muted">
                       Nenhuma ordem de separação ativa no momento.
                     </p>
-                    <button class="btn light full" @click="page = 'route'">
-                      Selecionar Pedido para Coleta
+                    <button class="btn light full" :disabled="!pending.length" @click="pending[0] && openOrder(pending[0])">
+                      {{ pending.length ? `Abrir ${pending[0].code}` : 'Aguardando pedidos' }}
                     </button></template
                   >
                 </div>
@@ -716,7 +789,7 @@ onUnmounted(() => {
                   mini
                   @select="locate"
                 />
-                <p v-else class="pad muted">Layout visual preservado. O backend ainda não fornece os nós e conexões necessários para desenhar o mapa.</p>
+                <p v-else-if="hasLoaded" class="pad muted">A planta do armazém está vazia. Cadastre posições para visualizar o mapa.</p>
                 <div class="pad">
                   <button class="btn light full" @click="page = 'map'">
                     Consultar Endereços
@@ -727,7 +800,7 @@ onUnmounted(() => {
           </div>
         </template>
         <template v-if="page === 'products'"
-          ><div class="split-layout">
+          ><div :class="['split-layout', 'catalog-layout', { 'with-form': productFormOpen }]">
             <section class="card">
               <div class="card-head">
                 <label class="search"
@@ -751,6 +824,7 @@ onUnmounted(() => {
                 ><button
                   class="btn primary"
                   :disabled="busy"
+                  :aria-expanded="productFormOpen"
                   @click="editProduct()"
                 >
                   Novo produto
@@ -797,12 +871,12 @@ onUnmounted(() => {
                     </tr>
                   </tbody>
                 </table>
-                <p v-if="!filteredProducts.length" class="empty">
-                  Nenhum produto encontrado.
+                <p v-if="hasLoaded && !filteredProducts.length" class="empty">
+                  {{ products.length ? 'Nenhum produto corresponde à busca.' : 'O catálogo ainda não tem produtos.' }}
                 </p>
               </div>
             </section>
-            <aside class="card form-panel">
+            <aside v-if="productFormOpen" class="card form-panel" aria-labelledby="product-title">
               <div class="pad">
                 <h2 id="product-title">
                   {{ editingId ? "Editar produto" : "Novo produto" }}
@@ -870,9 +944,9 @@ onUnmounted(() => {
                         type="button"
                         class="btn light"
                         :disabled="busy"
-                        @click="editProduct()"
+                        @click="closeProductForm"
                       >
-                        {{ editingId ? "Cancelar edição" : "Limpar" }}</button
+                        Cancelar</button
                       ><button class="btn primary">{{ editingId ? "Atualizar produto" : "Salvar produto" }}</button>
                     </div>
                   </fieldset>
@@ -882,7 +956,7 @@ onUnmounted(() => {
           </div></template
         >
         <template v-if="page === 'orders'"
-          ><div class="split-layout">
+          ><div :class="['split-layout', 'orders-layout', { 'with-form': orderFormOpen }]">
             <section class="card">
               <div class="card-head">
                 <label
@@ -899,7 +973,8 @@ onUnmounted(() => {
                 ><button
                   class="btn primary"
                   :disabled="busy"
-                  @click="orderCodeInput?.focus()"
+                  :aria-expanded="orderFormOpen"
+                  @click="openOrderForm"
                 >
                   Novo pedido
                 </button>
@@ -943,12 +1018,12 @@ onUnmounted(() => {
                     </tr>
                   </tbody>
                 </table>
-                <p v-if="!filteredOrders.length" class="empty">
-                  Nenhum pedido nesta situação.
+                <p v-if="hasLoaded && !filteredOrders.length" class="empty">
+                  {{ orders.length ? 'Nenhum pedido corresponde a esta situação.' : 'Ainda não há pedidos cadastrados.' }}
                 </p>
               </div>
             </section>
-            <aside class="card form-panel">
+            <aside v-if="orderFormOpen" class="card form-panel" aria-labelledby="order-title">
               <div class="pad">
                 <h2 id="order-title">Novo pedido de coleta</h2>
                 <form @submit.prevent="createOrder">
@@ -964,9 +1039,12 @@ onUnmounted(() => {
                     <p class="muted">
                       Informe as quantidades dos produtos desejados.
                     </p>
+                    <label class="order-product-search">Buscar produto
+                      <input v-model="orderProductSearch" type="search" placeholder="Nome ou SKU" />
+                    </label>
                     <div class="order-draft">
                       <label
-                        v-for="p in products.filter((p) => p.isActive)"
+                        v-for="p in orderProducts"
                         :key="p.id"
                         class="draft-row"
                         ><span
@@ -984,6 +1062,9 @@ onUnmounted(() => {
                           step="1"
                           placeholder="0"
                       /></label>
+                      <p v-if="hasLoaded && !orderProducts.length" class="empty order-empty">
+                        {{ products.some((product) => product.isActive) ? 'Nenhum produto corresponde à busca.' : 'Não há produtos ativos para incluir.' }}
+                      </p>
                     </div>
                     <p v-if="error" role="alert" class="error">{{ error }}</p>
                     <div class="actions">
@@ -993,9 +1074,11 @@ onUnmounted(() => {
                         @click="
                           quantities = {};
                           orderCode = '';
+                          orderProductSearch = '';
+                          orderFormOpen = false;
                         "
                       >
-                        Limpar</button
+                        Cancelar</button
                       ><button class="btn primary">Criar pedido</button>
                     </div>
                   </fieldset>
@@ -1070,7 +1153,7 @@ onUnmounted(() => {
                 :disabled="busy"
                 @click="confirmItem(nextItem.id)"
               >
-                Confirmar próxima · Espaço
+                Registrar próxima · Espaço
               </button>
             </div>
           </div>
@@ -1093,7 +1176,7 @@ onUnmounted(() => {
                 :done-nodes="finishedNodes"
                 @select="focusNode = $event"
               />
-              <p v-else class="pad muted">O mapa e a animação aguardam os dados reais do grafo do armazém na API.</p>
+              <p v-else-if="hasLoaded" class="pad muted">A planta do armazém está vazia. Cadastre posições para visualizar o mapa.</p>
               <div v-if="route" class="easy-compare pad">
                 <h3>Comparação de percursos</h3>
                 <div class="bar-row">
@@ -1216,7 +1299,7 @@ onUnmounted(() => {
                     <strong>{{ number(route.totalDistanceMeters) }}</strong>
                     metros
                   </div>
-                  <p class="muted">Dijkstra + Vizinho Mais Próximo</p>
+                  <p class="muted">Percurso calculado para visitar os endereços do pedido.</p>
                   <div
                     v-if="route.conventionalDistanceMeters !== null"
                     class="comparison"
@@ -1246,7 +1329,7 @@ onUnmounted(() => {
                     >
                   </div>
                   <p v-else class="muted">
-                    A API não disponibiliza a métrica de percurso convencional.
+                    A comparação ainda não está disponível para esta rota.
                   </p></template
                 >
                 <p v-else class="empty">
@@ -1285,20 +1368,33 @@ onUnmounted(() => {
                         {{ item.collectedQuantity }} /
                         {{ item.requestedQuantity }} unidades
                       </p>
+                      <p v-if="collection && item.collectedQuantity > 0 && item.collectedQuantity < item.requestedQuantity" class="partial-status">
+                        Parcial registrada · faltam {{ item.requestedQuantity - item.collectedQuantity }} unidades.
+                      </p>
                     </div>
-                    <button
+                    <div
                       v-if="
                         collection &&
                         item.collectedQuantity < item.requestedQuantity
                       "
-                      class="btn light"
-                      :disabled="busy"
-                      @click="confirmItem(item.id)"
+                      class="stop-actions"
                     >
-                      Confirmar
-                      {{
-                        item.requestedQuantity - item.collectedQuantity
-                      }}</button
+                      <label class="collect-amount">Encontradas agora
+                        <input
+                          type="number"
+                          min="1"
+                          :max="item.requestedQuantity - item.collectedQuantity"
+                          step="1"
+                          :value="quantitiesToCollect[item.id] ?? (item.requestedQuantity - item.collectedQuantity)"
+                          :aria-label="`Unidades encontradas para ${item.productNameSnapshot}`"
+                          :disabled="busy"
+                          @input="setQuantityToCollect(item.id, $event)"
+                        />
+                      </label>
+                      <button class="btn light" :disabled="busy" @click="confirmItem(item.id)">
+                        Registrar quantidade
+                      </button>
+                    </div
                     ><span
                       v-else-if="
                         item.collectedQuantity === item.requestedQuantity
@@ -1318,11 +1414,11 @@ onUnmounted(() => {
                 </button>
               </div>
             </section>
-            <section v-else class="card empty">
+            <section v-else-if="hasLoaded" class="card empty">
               Selecione ou crie um pedido para planejar a coleta.
             </section>
           </div>
-          <WarehouseAdminPanel v-if="page === 'map'" :warehouse="warehouse" @saved="refresh" />
+          <WarehouseAdminPanel v-if="page === 'map' && canManageWarehouse" :warehouse="warehouse" @saved="refresh" />
           </template
         >
         <template v-if="page === 'history'"
@@ -1396,7 +1492,7 @@ onUnmounted(() => {
                   </tr>
                 </tbody>
               </table>
-              <p v-if="!history.length" class="empty">
+              <p v-if="hasLoaded && !history.length" class="empty">
                 As coletas concluídas aparecerão aqui.
               </p>
             </div>

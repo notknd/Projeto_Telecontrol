@@ -40,6 +40,6 @@
 }
 [data-theme="dark"] .login-field input {
   background: var(--surface-alt, #0f172a);
-  color: var(--fg, #f1f5f9);
+  color: var(--ink, #f1f5f9);
   border-color: var(--line, #334155);
 }

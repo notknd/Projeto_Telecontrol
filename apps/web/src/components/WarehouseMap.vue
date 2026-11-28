@@ -178,16 +178,16 @@ const stop = (id: string) =>
   props.overview && !smart.value ? undefined : props.route?.stops.find((s) => s.warehouseNodeId === id)?.sequence;
 const color = (id: string, type: string) =>
   props.nextNode === id
-    ? "#d97706"
+    ? "var(--orange)"
     : props.doneNodes.includes(id)
-      ? "#64748b"
+      ? "var(--map-direction)"
       : stop(id)
-        ? "#15803d"
+        ? "var(--green)"
         : type === "ENTRY"
-          ? "#15803d"
+          ? "var(--green)"
           : type === "EXIT"
-            ? "#1d4ed8"
-            : "#64748b";
+            ? "var(--primary)"
+            : "var(--map-direction)";
 const simulationPoint = computed(() => {
   const segment = segments.value.find(s => traveled.value < s.start + s.length) ?? segments.value[segments.value.length - 1];
   if (!segment) return routePoints.value[0];
@@ -199,50 +199,30 @@ const simulationPoint = computed(() => {
   <div class="warehouse-map" :class="{ mini }">
     <div v-if="!mini" class="warehouse-summary"><div><strong>{{ warehouseName || 'CD Principal' }}</strong><small>Planta do armazém · Vista superior</small></div><span>{{ storageNodes.length }} posições</span><span>{{ products.length }} produtos</span><span>{{ products.reduce((sum, p) => sum + p.stockQuantity, 0) }} un. em estoque</span></div>
     <div v-if="!mini" class="map-toolbar">
-      <div class="layer-toggles">
-        <button
-          class="chip"
-          :class="{ active: !perspective }"
-          @click="perspective = false"
-        >
-          Planta 2D</button
-        ><button
-          v-if="!basic"
-          class="chip"
-          :class="{ active: perspective }"
-          @click="perspective = true"
-        >
-          Perspectiva</button
-        ><label class="chip"
-          ><input v-model="labels" type="checkbox" /> Endereços</label
-        ><label class="chip"
-          ><input v-model="smart" type="checkbox" /> Rota otimizada</label
-        ><label v-if="!basic && route?.conventionalPathNodeIds" class="chip"
-          ><input v-model="conventional" type="checkbox" /> Convencional</label
-        >
+      <div class="map-view-modes" role="group" aria-label="Modo de visualização da planta">
+        <button class="chip" :class="{ active: !perspective }" :aria-pressed="!perspective" @click="perspective = false">Planta 2D</button>
+        <button v-if="!basic" class="chip" :class="{ active: perspective }" :aria-pressed="perspective" @click="perspective = true">Perspectiva</button>
       </div>
-      <div class="actions">
-        <button class="btn light sm" @click="fit = !fit; zoom = 1">{{ fit ? 'Detalhar planta' : 'Visão geral' }}</button>
-        <button
-          class="btn light sm"
-          aria-label="Diminuir mapa"
-          @click="zoom = Math.max(0.6, zoom - 0.2)"
-        >
-          −</button
-        ><button class="btn light sm" @click="zoom = 1">Centralizar</button
-        ><button
-          class="btn light sm"
-          aria-label="Ampliar mapa"
-          @click="zoom = Math.min(2, zoom + 0.2)"
-        >
-          +</button
-        ><button
-          class="btn light sm"
-          :disabled="!totalLength"
-          @click="simulate"
-        >
+      <div class="map-primary-actions">
+        <button class="btn light" @click="fit = !fit; zoom = 1">{{ fit ? 'Detalhar planta' : 'Visão geral' }}</button>
+        <button class="btn primary" :disabled="!totalLength" @click="simulate">
           {{ reducedMotion ? 'Avançar percurso' : simulating ? 'Pausar percurso' : traveled >= totalLength && totalLength ? 'Repetir percurso' : traveled ? 'Continuar percurso' : 'Animar percurso' }}
         </button>
+        <details class="map-settings">
+          <summary>Camadas e zoom</summary>
+          <div class="map-settings-panel">
+            <div class="layer-toggles" role="group" aria-label="Camadas da planta">
+              <label class="chip"><input v-model="labels" type="checkbox" /> Endereços</label>
+              <label class="chip"><input v-model="smart" type="checkbox" /> Rota calculada</label>
+              <label v-if="!basic && route?.conventionalPathNodeIds" class="chip"><input v-model="conventional" type="checkbox" /> Referência convencional</label>
+            </div>
+            <div class="map-zoom-controls" role="group" aria-label="Controles de zoom">
+              <button class="btn light sm" aria-label="Diminuir mapa" @click="zoom = Math.max(0.6, zoom - 0.2)">−</button>
+              <button class="btn light sm" @click="zoom = 1">Centralizar</button>
+              <button class="btn light sm" aria-label="Ampliar mapa" @click="zoom = Math.min(2, zoom + 0.2)">+</button>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
     <div class="blueprint-viewport" :class="{ fitted: fit || mini }">
@@ -275,7 +255,7 @@ const simulationPoint = computed(() => {
             markerHeight="5"
             orient="auto-start-reverse"
           >
-            <path d="M0 0L10 5L0 10Z" fill="#64748b" />
+            <path d="M0 0L10 5L0 10Z" fill="var(--map-direction)" />
           </marker>
           <marker
             :id="uid + 'arrow'"
@@ -286,7 +266,7 @@ const simulationPoint = computed(() => {
             markerHeight="4"
             orient="auto"
           >
-            <path d="M0 0L10 5L0 10Z" fill="#15803d" />
+            <path d="M0 0L10 5L0 10Z" fill="var(--green)" />
           </marker>
         </defs>
         <rect :width="bounds.width" :height="bounds.height" :fill="`url(#${uid}grid)`" />
@@ -345,7 +325,7 @@ const simulationPoint = computed(() => {
                   points.get(e.fromNodeId)!.y * 0.4 +
                   points.get(e.toNodeId)!.y * 0.6
                 "
-                stroke="#64748b"
+                stroke="var(--map-direction)"
                 stroke-width="1.2"
                 :marker-start="reverse(e) ? `url(#${uid}direction)` : undefined"
                 :marker-end="`url(#${uid}direction)`"
@@ -376,7 +356,7 @@ const simulationPoint = computed(() => {
               v-if="conventional && route?.conventionalPathNodeIds"
               :points="path(route.conventionalPathNodeIds)"
               fill="none"
-              stroke="#d97706"
+              stroke="var(--orange)"
               stroke-width="9"
               stroke-dasharray="8 7"
               stroke-linejoin="round"
@@ -385,7 +365,7 @@ const simulationPoint = computed(() => {
               v-if="smart && route"
               :points="path(route.steps.map((s) => s.warehouseNodeId))"
               fill="none"
-              stroke="#15803d"
+              stroke="var(--green)"
               stroke-width="4"
               stroke-linejoin="round"
               :marker-mid="`url(#${uid}arrow)`"
@@ -395,7 +375,7 @@ const simulationPoint = computed(() => {
               v-if="query"
               :points="path(query.pathNodeIds)"
               fill="none"
-              stroke="#2563eb"
+              stroke="var(--primary)"
               stroke-width="4"
               stroke-dasharray="4 4"
             />
@@ -424,7 +404,7 @@ const simulationPoint = computed(() => {
                 v-if="focusNode === n.id"
                 r="30"
                 fill="none"
-                stroke="#2563eb"
+                  stroke="var(--primary)"
                 stroke-width="3"
                 stroke-dasharray="4 3"
               />
@@ -447,11 +427,11 @@ const simulationPoint = computed(() => {
                 />
                 <path
                   d="M-49 -58H49M-18 -77V-61M18 -77V-61"
-                  :stroke="stop(n.id) ? '#ffffff88' : 'var(--line-strong)'"
+                  :stroke="stop(n.id) ? 'var(--surface)' : 'var(--line-strong)'"
                 />
                 <g v-for="(box, index) in (productsAt(n.id).some(p => p.stockQuantity > 0) ? [0, 1, 2] : [])" :key="box">
-                  <rect :x="-45 + index * 32" y="-76" width="25" height="15" rx="1" fill="#d4aa72" stroke="#a87c46" stroke-width=".7" />
-                  <path :d="`M${-33 + index * 32} -76v15`" stroke="#f1d7ad" stroke-width="3" />
+                  <rect :x="-45 + index * 32" y="-76" width="25" height="15" rx="1" fill="var(--crate)" stroke="var(--crate-edge)" stroke-width=".7" />
+                  <path :d="`M${-33 + index * 32} -76v15`" stroke="var(--crate-highlight)" stroke-width="3" />
                 </g>
                 <text
                   x="0"
@@ -466,14 +446,14 @@ const simulationPoint = computed(() => {
                 <circle
                   r="12"
                   :fill="color(n.id, n.type)"
-                  stroke="white"
+                  stroke="var(--surface)"
                   stroke-width="2"
                 />
                 <text
                   v-if="stop(n.id)"
                   y="4"
                   text-anchor="middle"
-                  fill="white"
+                  fill="var(--surface)"
                   font-size="13"
                   font-weight="700"
                 >
@@ -492,7 +472,7 @@ const simulationPoint = computed(() => {
                 <text
                   text-anchor="middle"
                   y="4"
-                  fill="white"
+                  fill="var(--surface)"
                   font-size="11"
                   font-weight="700"
                 >
@@ -524,9 +504,9 @@ const simulationPoint = computed(() => {
               <text v-if="n.type === 'STORAGE' && !mini" y="44" text-anchor="middle" class="stock-label">{{ productsAt(n.id).reduce((sum, p) => sum + p.stockQuantity, 0) }} un. disponíveis</text>
             </g>
             <g v-if="previewVisible && smart && simulationPoint" class="route-traveler" :transform="`translate(${simulationPoint.x},${simulationPoint.y})`" aria-label="Posição da animação">
-              <circle r="20" fill="#2563eb" opacity=".16" />
-              <circle r="12" fill="#2563eb" stroke="white" stroke-width="3" />
-              <path d="M-5 -3H4L6 3H-3ZM-4 5H-3M4 5H5" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" />
+              <circle r="20" fill="var(--primary)" opacity=".16" />
+              <circle r="12" fill="var(--primary)" stroke="var(--surface)" stroke-width="3" />
+              <path d="M-5 -3H4L6 3H-3ZM-4 5H-3M4 5H5" fill="none" stroke="var(--surface)" stroke-width="1.8" stroke-linecap="round" />
             </g>
           </g>
         </g>
@@ -553,12 +533,12 @@ const simulationPoint = computed(() => {
       <p v-else class="muted">Selecione um pedido e calcule a rota para acompanhar o percurso. Você já pode clicar nos endereços para explorar a planta.</p>
     </div>
     <div v-if="!mini" class="legend map-key">
-      <span><i style="background: #15803d"></i> Rota / parada numerada</span
+      <span><i class="route-green"></i> Rota / parada numerada</span
       ><span v-if="!basic"
-        ><i style="background: #d97706"></i> Próxima parada / convencional
+        ><i class="route-orange"></i> Próxima parada / referência
         tracejada</span
-      ><span v-if="!basic"><i style="background: #64748b"></i> Coletado</span
-      ><span><i style="background: #2563eb"></i> Consulta / seleção</span>
+      ><span v-if="!basic"><i class="route-muted"></i> Coletado</span
+      ><span><i class="route-blue"></i> Consulta / seleção</span>
     </div>
     <div v-if="!mini && !basic" class="pad distance-form">
       <p class="muted">
@@ -604,13 +584,30 @@ const simulationPoint = computed(() => {
 .warehouse-summary > div { margin-right: auto; }
 .warehouse-summary small { display: block; color: var(--muted); margin-top: 3px; font-size: 10px; }
 .warehouse-summary > span { color: var(--muted); font-size: 11px; }
+.map-view-modes, .map-primary-actions, .map-zoom-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.map-primary-actions { margin-left: auto; }
+.map-settings { position: relative; }
+.map-settings > summary { min-height: 38px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer; list-style: none; }
+.map-settings > summary::-webkit-details-marker { display: none; }
+.map-settings > summary::after { content: ''; width: 7px; height: 7px; margin: -4px 0 0 10px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); }
+.map-settings[open] > summary { border-color: var(--primary-border); background: var(--primary-soft); color: var(--primary-text); }
+.map-settings-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 10; width: min(380px, calc(100vw - 32px)); display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-md); }
+.map-zoom-controls { padding-top: 10px; border-top: 1px solid var(--line); }
+.map-key .route-green { background: var(--green); }
+.map-key .route-orange { background: var(--orange); }
+.map-key .route-muted { background: var(--map-direction); }
+.map-key .route-blue { background: var(--primary); }
+.map-settings :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .zone-label { fill: var(--muted); font: 9px 'Inter', sans-serif; letter-spacing: .6px; }
 .stock-label { fill: var(--muted); font: 9px 'Inter', sans-serif; }
 .blueprint-viewport svg { height: auto; min-height: 0; max-height: none; }
 .blueprint-viewport.fitted svg { height: 500px; min-height: 0; }
 .mini .blueprint-viewport.fitted svg { height: 250px; }
 .map-position > rect, .map-position circle, .map-position path { transition: stroke .15s, stroke-width .15s; }
-.map-position:hover > rect, .map-position:hover > circle, .map-position.is-selected > rect { stroke: var(--primary); stroke-width: 3px; }
+.map-position.is-selected > rect { stroke: var(--primary); stroke-width: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .map-position:hover > rect, .map-position:hover > circle { stroke: var(--primary); stroke-width: 3px; }
+}
 .route-traveler { pointer-events: none; }
 .route-player { margin: 0 14px 14px; padding: 14px; background: var(--surface-alt); border: 1px solid var(--line); border-radius: 5px; }
 .player-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
@@ -624,6 +621,12 @@ const simulationPoint = computed(() => {
 .route-itinerary button > span { background: var(--surface-alt); border: 1px solid var(--line); border-radius: 50%; width: 18px; height: 18px; display: grid; place-items: center; font-size: 10px; }
 .map-key { padding-bottom: 12px; }
 @media (max-width: 760px) {
+  .map-toolbar { align-items: stretch; }
+  .map-primary-actions { width: 100%; margin-left: 0; }
+  .map-settings-panel { position: static; width: 100%; margin-top: 8px; box-shadow: none; }
+  .map-settings { flex: 1 1 100%; }
+  .map-settings > summary { width: 100%; }
+  .layer-toggles { gap: 6px; }
   .blueprint-viewport { overflow-x: auto; }
   .blueprint-viewport:not(.fitted) svg { min-width: 700px; }
   .blueprint-viewport.fitted svg { min-width: 0; }

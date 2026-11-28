@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { auth } from '../services/auth';
+import WmsIcon from './WmsIcon.vue';
 
 const emit = defineEmits<{ (e: 'logged-in'): void }>();
 
@@ -51,10 +52,12 @@ async function handleLogin() {
             v-model="username"
             type="text"
             autocomplete="username"
-            placeholder="ex.: admin, gestor ou operador"
+            placeholder="Digite seu usuário"
+            autocapitalize="none"
+            autocorrect="off"
+            enterkeyhint="next"
             :disabled="busy"
             required
-            autofocus
           />
         </div>
 
@@ -66,6 +69,7 @@ async function handleLogin() {
               v-model="password"
               :type="showPass ? 'text' : 'password'"
               autocomplete="current-password"
+              enterkeyhint="go"
               placeholder="Senha"
               :disabled="busy"
               required
@@ -74,8 +78,9 @@ async function handleLogin() {
               type="button"
               class="toggle-pass"
               :aria-label="showPass ? 'Ocultar senha' : 'Mostrar senha'"
+              :aria-pressed="showPass"
               @click="showPass = !showPass"
-            >{{ showPass ? '🙈' : '👁' }}</button>
+            ><WmsIcon :name="showPass ? 'eye-off' : 'eye'" /></button>
           </div>
         </div>
 
@@ -102,19 +107,20 @@ async function handleLogin() {
 <style scoped>
 .login-backdrop {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--bg, #f0f2f5);
-  padding: 1rem;
+  padding: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
 }
 
 .login-card {
   background: var(--surface, #fff);
-  border: 1px solid var(--border, #e2e8f0);
+  border: 1px solid var(--line, #e2e8f0);
   border-radius: 12px;
   box-shadow: 0 4px 24px rgba(0,0,0,.08);
-  padding: 2.5rem 2rem;
+  padding: 2rem;
   width: 100%;
   max-width: 420px;
   display: flex;
@@ -135,7 +141,7 @@ async function handleLogin() {
   width: 2.5rem;
   height: 2.5rem;
   border-radius: 8px;
-  background: var(--accent, #2563eb);
+  background: var(--primary, #2563eb);
   color: #fff;
   font-weight: 700;
   font-size: 1rem;
@@ -172,22 +178,22 @@ async function handleLogin() {
 .login-field label {
   font-size: .85rem;
   font-weight: 600;
-  color: var(--fg, #1e293b);
+  color: var(--ink-soft, #334155);
 }
 .login-field input {
   padding: .6rem .75rem;
-  border: 1px solid var(--border, #e2e8f0);
+  border: 1px solid var(--line-strong, #cbd5e1);
   border-radius: 8px;
-  font-size: .95rem;
+  font-size: 1rem;
   outline: none;
-  background: var(--input-bg, #f8fafc);
-  color: var(--fg, #1e293b);
-  transition: border-color .15s;
+  background: var(--surface-alt, #f8fafc);
+  color: var(--ink, #0f172a);
+  transition: border-color .15s var(--ease-out, ease-out);
   width: 100%;
   box-sizing: border-box;
 }
 .login-field input:focus {
-  border-color: var(--accent, #2563eb);
+  border-color: var(--primary, #2563eb);
   background: var(--surface, #fff);
 }
 .login-field input:disabled { opacity: .6; cursor: not-allowed; }
@@ -201,29 +207,30 @@ async function handleLogin() {
 .toggle-pass {
   position: absolute;
   right: .5rem;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 1rem;
-  padding: .2rem;
-  line-height: 1;
   color: var(--muted, #64748b);
 }
 
 /* Error */
 .login-error {
   padding: .6rem .75rem;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: var(--danger-soft, #fef2f2);
+  border: 1px solid var(--danger-border, #fecaca);
   border-radius: 8px;
-  color: #dc2626;
+  color: var(--danger, #b91c1c);
   font-size: .88rem;
 }
 
 /* Login button */
 .login-btn {
   margin-top: .25rem;
-  padding: .7rem;
+  min-height: 44px;
   font-size: 1rem;
   font-weight: 600;
   border-radius: 8px;
@@ -233,7 +240,11 @@ async function handleLogin() {
 .login-footer {
   font-size: .78rem;
   text-align: center;
-  border-top: 1px solid var(--border, #e2e8f0);
+  border-top: 1px solid var(--line, #e2e8f0);
   padding-top: .75rem;
+}
+@media (max-width: 480px) {
+  .login-backdrop { align-items: flex-start; }
+  .login-card { margin: auto 0; padding: 1.5rem; gap: 1rem; }
 }
 </style>

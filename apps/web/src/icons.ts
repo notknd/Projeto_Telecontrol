@@ -1,4 +1,6 @@
 export const ICONS: Record<string, string> = {
+  eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',
+  'eye-off': '<path d="m3 3 18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c6.5 0 10 6 10 6a16 16 0 0 1-3.1 3.7M6.2 6.5C3.5 8.1 2 12 2 12s3.5 6 10 6a10.8 10.8 0 0 0 3.6-.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   dashboard:
     '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
   products:
