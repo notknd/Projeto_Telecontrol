@@ -111,7 +111,7 @@ const labels: Record<string, string> = {
   COMPLETED: "Concluído",
   CANCELLED: "Cancelado",
 };
-const title = computed(() => tabs.find((t) => t[0] === page.value)?.[1]);
+const title = computed(() => tabs.value.find((t) => t[0] === page.value)?.[1]);
 const number = (n: number) =>
   n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const date = (v: string) => new Date(v).toLocaleString("pt-BR");

@@ -92,22 +92,6 @@ async function handleLogin() {
         </button>
       </form>
 
-      <div class="login-hints">
-        <p class="muted">Usuários padrão do sistema:</p>
-        <div class="hint-row">
-          <span class="pill">admin</span>
-          <span>Acesso total — gestão e operação</span>
-        </div>
-        <div class="hint-row">
-          <span class="pill">gestor</span>
-          <span>Gestão — produtos, pedidos e histórico</span>
-        </div>
-        <div class="hint-row">
-          <span class="pill">operador</span>
-          <span>Operação — coleta e mapa</span>
-        </div>
-      </div>
-
       <footer class="login-footer muted">
         SmartPick · Ambiente local
       </footer>
@@ -243,33 +227,6 @@ async function handleLogin() {
   font-size: 1rem;
   font-weight: 600;
   border-radius: 8px;
-}
-
-/* Hints */
-.login-hints {
-  border-top: 1px solid var(--border, #e2e8f0);
-  padding-top: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: .5rem;
-}
-.login-hints p { margin: 0; font-size: .8rem; }
-.hint-row {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  font-size: .82rem;
-  color: var(--fg, #1e293b);
-}
-.hint-row .pill {
-  font-size: .75rem;
-  padding: .15rem .45rem;
-  background: var(--accent-muted, #eff6ff);
-  color: var(--accent, #2563eb);
-  border-radius: 999px;
-  font-weight: 600;
-  min-width: 4.5rem;
-  text-align: center;
 }
 
 /* Footer */
