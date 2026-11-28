@@ -7,8 +7,7 @@ import WmsIcon from "./components/WmsIcon.vue";
 const tabs = [
   ["dashboard", "Painel Operacional", "dashboard", "Operação"],
   ["orders", "Pedidos de Coleta", "orders", ""],
-  ["route", "Roteirização", "new", ""],
-  ["active", "Execução de Coleta", "active", ""],
+  ["route", "Roteirização e Coleta", "new", ""],
   ["products", "Catálogo de Produtos", "products", "Estoque & Planta"],
   ["map", "Planta do Armazém", "map", ""],
   ["history", "Histórico de Coletas", "history", "Gestão & Governança"],
@@ -212,9 +211,9 @@ async function perform(action: () => Promise<unknown>, message = "") {
     busy.value = false;
   }
 }
-function openOrder(o: Order, target = "route") {
+function openOrder(o: Order) {
   selectedId.value = o.id;
-  page.value = target;
+  page.value = "route";
 }
 function openHistoryEntry(entry: HistoryEntry) {
   const order = orders.value.find((candidate) => candidate.id === entry.order.id);
@@ -222,7 +221,7 @@ function openHistoryEntry(entry: HistoryEntry) {
     error.value = "O pedido deste registro não está disponível na lista da API.";
     return;
   }
-  openOrder(order, "route");
+  openOrder(order);
 }
 function editProduct(p?: Product) {
   editingId.value = p?.id ?? "";
@@ -303,7 +302,6 @@ const start = () =>
       const currentRoute = current.routes.find((candidate) => candidate.id === routeId);
       if (currentRoute) currentRoute.status = "IN_USE";
     }
-    page.value = "active";
   }, "Coleta iniciada.");
 const confirmItem = (id: string) =>
   perform(async () => {
@@ -442,7 +440,7 @@ function exportHistory() {
 function shortcut(e: KeyboardEvent) {
   if (
     e.code === "Space" &&
-    page.value === "active" &&
+    page.value === "route" &&
     collection.value &&
     nextItem.value &&
     !busy.value &&
@@ -546,7 +544,7 @@ onUnmounted(() => {
             </h1>
             <p>Gestão de pedidos, estoque e deslocamento · CD Principal</p>
           </div>
-          <div class="title-actions">
+          <div v-if="page === 'dashboard'" class="title-actions">
             <button class="btn light" @click="page = 'orders'">
               Emitir Pedido</button
             ><button class="btn light" @click="page = 'route'">
@@ -663,7 +661,7 @@ onUnmounted(() => {
                       <strong>{{ o.code }}</strong
                       ><button
                         class="btn light"
-                        @click="openOrder(o, 'active')"
+                        @click="openOrder(o)"
                       >
                         Continuar coleta
                       </button>
@@ -913,10 +911,7 @@ onUnmounted(() => {
                         <button
                           class="btn light"
                           @click="
-                            openOrder(
-                              o,
-                              o.status === 'COLLECTING' ? 'active' : 'route',
-                            )
+                            openOrder(o)
                           "
                         >
                           Abrir pedido →
@@ -986,7 +981,7 @@ onUnmounted(() => {
             </aside>
           </div></template
         >
-        <template v-if="['route', 'active', 'map'].includes(page)"
+        <template v-if="['route', 'map'].includes(page)"
           ><section class="card selector">
             <label
               >Pedido<select
@@ -1025,7 +1020,7 @@ onUnmounted(() => {
               >Cancelar pedido</button>
             </div>
           </section>
-          <div v-if="page === 'active' && collection" class="banner">
+          <div v-if="page === 'route' && collection" class="banner">
             <div>
               <small>PRÓXIMO ITEM · TEMPO DECORRIDO {{ elapsed }}</small>
               <h2>

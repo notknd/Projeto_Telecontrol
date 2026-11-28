@@ -76,7 +76,7 @@ try {
   assert.equal(await page.getByRole("alert").count(), 0, "A carga inicial deve exibir os dados da API");
   await page.screenshot({ path: `${output}/dashboard.png`, fullPage: true });
 
-  await page.getByRole("button", { name: "Roteirizar Pedidos", exact: true }).click();
+  await page.getByRole("button", { name: "Roteirização e Coleta", exact: true }).click();
   await page.getByLabel("Pedido", { exact: true }).selectOption(order.id);
   assert.equal(await page.getByRole("button", { name: "Cancelar pedido", exact: true }).isDisabled(), false);
   failCalculation = true;
@@ -107,7 +107,7 @@ try {
   assert.match(await page.locator(".distance-result").innerText(), /7 m/);
   await page.screenshot({ path: `${output}/map.png`, fullPage: true });
 
-  await page.getByRole("button", { name: "Roteirizar Pedidos", exact: true }).click();
+  await page.getByRole("button", { name: "Roteirização e Coleta", exact: true }).click();
   await page.getByLabel("Pedido", { exact: true }).selectOption(order.id);
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Cancelar pedido", exact: true }).click();

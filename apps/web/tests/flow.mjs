@@ -17,6 +17,8 @@ try {
   await page.waitForFunction(
     () => !document.querySelector('main[aria-busy="true"]'),
   );
+  assert.equal(await page.getByRole("button", { name: "Roteirização e Coleta", exact: true }).count(), 1);
+  assert.equal(await page.getByRole("button", { name: "Execução de Coleta", exact: true }).count(), 0);
   assert.equal(
     await page.getByRole("alert").count(),
     0,
@@ -45,6 +47,21 @@ try {
   const createdOrder = orderList.orders.find((order) => order.code === code);
   assert.ok(createdOrder, "Created order must be persisted by the API");
   const productList = await (await page.request.get(`${base}/api/v1/products`)).json();
+  const warehouseList = await (await page.request.get(`${base}/api/v1/warehouse`)).json();
+  assert.equal(warehouseList.warehouse.nodes.length, 15, "The demo CD retains the original map and adds a second aisle zone");
+  assert.equal(warehouseList.warehouse.edges.length, 30, "The added routes remain directed and bidirectional where intended");
+  assert.equal(productList.products.length, 15, "The seeded catalog includes the original products and gaming inventory");
+  assert.ok(orderList.orders.some((order) => order.code === "DEMO-GAMING-PC"));
+  assert.ok(orderList.orders.some((order) => order.code === "DEMO-PERIPHERALS"));
+  const conventionalDemo = orderList.orders.find((order) => order.code === "DEMO-CONVENTIONAL");
+  assert.ok(conventionalDemo);
+  const demoRouteResponse = await page.request.post(`${base}/api/v1/routes/calculate`, {
+    data: { orderId: conventionalDemo.id },
+  });
+  assert.equal(demoRouteResponse.status(), 200);
+  const demoRoute = (await demoRouteResponse.json()).route;
+  assert.ok(demoRoute.conventionalDistanceMeters > demoRoute.totalDistanceMeters,
+    "The demo order makes the optimized and conventional routes visibly different");
   const cancelProduct = productList.products.find((product) => product.name === "Caixa organizadora");
   assert.ok(cancelProduct, "A seeded product is available for the cancellation flow");
   const productByName = new Map(productList.products.map((product) => [product.name, product]));
@@ -119,7 +136,7 @@ try {
   await page.waitForFunction(
     () => !document.querySelector('main[aria-busy="true"]'),
   );
-  await page.getByRole("button", { name: /Execução de Coleta/ }).click();
+  await page.getByRole("button", { name: "Roteirização e Coleta", exact: true }).click();
   await page
     .getByLabel("Pedido", { exact: true })
     .selectOption({ label: `${code} · Em coleta` });
@@ -150,7 +167,7 @@ try {
     data: { code: activeCancelCode, items: [{ productId: activeProduct.id, quantity: 2 }] },
   });
   assert.equal(activeOrderResponse.status(), 201);
-  await page.getByRole("button", { name: "Roteirizar Pedidos", exact: true }).click();
+  await page.getByRole("button", { name: "Roteirização e Coleta", exact: true }).click();
   await page.getByRole("button", { name: "Atualizar dados", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('main[aria-busy="true"]'));
   await page.getByLabel("Pedido", { exact: true }).selectOption({ label: `${activeCancelCode} · Pendente` });
@@ -200,7 +217,7 @@ try {
     data: { code: productEditOrderCode, items: [{ productId: createdProduct.id, quantity: 1 }] },
   });
   assert.equal(productEditOrderResponse.status(), 201);
-  await page.getByRole("button", { name: "Roteirizar Pedidos", exact: true }).click();
+  await page.getByRole("button", { name: "Roteirização e Coleta", exact: true }).click();
   await page.getByRole("button", { name: "Atualizar dados", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('main[aria-busy="true"]'));
   await page.getByLabel("Pedido", { exact: true }).selectOption({ label: `${productEditOrderCode} · Pendente` });
