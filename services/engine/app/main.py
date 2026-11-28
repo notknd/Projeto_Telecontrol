@@ -98,7 +98,7 @@ class RouteRequest(BaseModel):
     startNodeId: str = Field(min_length=1)
     stops: list[Stop] = Field(min_length=1)
     endNodeId: str | None = None
-    strategy: Literal['nearest_neighbor']
+    strategy: Literal['nearest_neighbor', 'input_order']
 
     @model_validator(mode='after')
     def validate_route_nodes(self) -> 'RouteRequest':
@@ -119,7 +119,7 @@ class RouteStop(BaseModel):
 
 class Algorithm(BaseModel):
     shortestPath: Literal['dijkstra'] = 'dijkstra'
-    visitOrder: Literal['nearest_neighbor'] = 'nearest_neighbor'
+    visitOrder: Literal['nearest_neighbor', 'input_order'] = 'nearest_neighbor'
 
 
 class RouteResponse(BaseModel):
@@ -158,7 +158,8 @@ def route_for_request(request: RouteRequest) -> RouteResponse:
 
     while remaining:
         candidates: list[tuple[float, str, list[str]]] = []
-        for stop_id in sorted(remaining):
+        candidate_stop_ids = sorted(remaining) if request.strategy == 'nearest_neighbor' else [next(iter(remaining))]
+        for stop_id in candidate_stop_ids:
             try:
                 result = dijkstra(graph, current_node, stop_id)
             except NoPathError:
@@ -183,7 +184,12 @@ def route_for_request(request: RouteRequest) -> RouteResponse:
         segment, distance = list(final_result.node_ids), final_result.distance
         path_node_ids.extend(segment[1:])
         total_distance += distance
-    return RouteResponse(pathNodeIds=path_node_ids, stops=ordered_stops, totalDistance=total_distance)
+    return RouteResponse(
+        pathNodeIds=path_node_ids,
+        stops=ordered_stops,
+        totalDistance=total_distance,
+        algorithm=Algorithm(visitOrder=request.strategy),
+    )
 
 
 app = FastAPI(title="SmartPick Route Engine", version="0.1.0")

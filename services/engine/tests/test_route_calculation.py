@@ -16,6 +16,8 @@ def route_request() -> dict[str, object]:
                 {'from': 'ENTRY', 'to': 'A', 'distance': 2},
                 {'from': 'ENTRY', 'to': 'B', 'distance': 8},
                 {'from': 'A', 'to': 'B', 'distance': 2},
+                {'from': 'B', 'to': 'A', 'distance': 4},
+                {'from': 'A', 'to': 'EXIT', 'distance': 1},
                 {'from': 'B', 'to': 'EXIT', 'distance': 3},
             ],
         },
@@ -43,6 +45,26 @@ def test_calculate_route_returns_a_complete_deterministic_route() -> None:
         'totalDistance': 7.0,
         'distanceUnit': 'm',
         'algorithm': {'shortestPath': 'dijkstra', 'visitOrder': 'nearest_neighbor'},
+    }
+
+
+def test_calculate_route_preserves_input_stop_order_for_conventional_comparison() -> None:
+    request = route_request()
+    request['strategy'] = 'input_order'
+
+    response = TestClient(app).post('/internal/v1/routes/calculate', json=request)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        'status': 'success',
+        'pathNodeIds': ['ENTRY', 'A', 'B', 'A', 'EXIT'],
+        'stops': [
+            {'nodeId': 'B', 'sequence': 1, 'productIds': ['PRODUCT-B']},
+            {'nodeId': 'A', 'sequence': 2, 'productIds': ['PRODUCT-A']},
+        ],
+        'totalDistance': 9.0,
+        'distanceUnit': 'm',
+        'algorithm': {'shortestPath': 'dijkstra', 'visitOrder': 'input_order'},
     }
 
 

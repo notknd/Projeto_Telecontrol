@@ -22,8 +22,8 @@ function routeDataSource(orderExists = true): RouteDataSource {
         id: orderId,
         status: 'PENDING',
         items: [
-          { id: 'order-item-a', productId: 'product-a', requestedQuantity: 1, product: { isActive: true, warehouseNodeId: 'storage-a', warehouseNode: { isActive: true } } },
-          { id: 'order-item-b', productId: 'product-b', requestedQuantity: 1, product: { isActive: true, warehouseNodeId: 'storage-b', warehouseNode: { isActive: true } } },
+          { id: 'order-item-a', productId: 'product-a', sequence: 1, requestedQuantity: 1, product: { isActive: true, warehouseNodeId: 'storage-a', warehouseNode: { isActive: true } } },
+          { id: 'order-item-b', productId: 'product-b', sequence: 2, requestedQuantity: 1, product: { isActive: true, warehouseNodeId: 'storage-b', warehouseNode: { isActive: true } } },
         ],
       };
     },
@@ -42,11 +42,13 @@ function routeDataSource(orderExists = true): RouteDataSource {
         ],
       };
     },
-    async persistRoute(order, route) {
+    async persistRoute(order, route, conventionalRoute) {
       return {
         id: '33333333-3333-4333-8333-333333333333', orderId: order.id, status: 'CALCULATED',
         algorithm: `${route.algorithm.shortestPath}+${route.algorithm.visitOrder}`,
         totalDistanceMeters: route.totalDistance, distanceUnit: route.distanceUnit,
+        conventionalDistanceMeters: conventionalRoute?.totalDistance ?? null,
+        conventionalPathNodeIds: conventionalRoute?.pathNodeIds ?? null,
         pathNodeIds: route.pathNodeIds, stops: route.stops,
       };
     },
@@ -55,9 +57,10 @@ function routeDataSource(orderExists = true): RouteDataSource {
 }
 
 test('POST /api/v1/routes/calculate loads the order and warehouse before calling the engine', async () => {
-  let requestToEngine: unknown;
+  const requestsToEngine: unknown[] = [];
   const engineClient = new EngineClient('http://engine.test', 100, async (_input, init) => {
-    requestToEngine = JSON.parse(String(init?.body));
+    const request = JSON.parse(String(init?.body));
+    requestsToEngine.push(request);
     return new Response(JSON.stringify({
       status: 'success',
       pathNodeIds: ['entry', 'storage-a', 'storage-b', 'exit'],
@@ -67,7 +70,7 @@ test('POST /api/v1/routes/calculate loads the order and warehouse before calling
       ],
       totalDistance: 3,
       distanceUnit: 'm',
-      algorithm: { shortestPath: 'dijkstra', visitOrder: 'nearest_neighbor' },
+      algorithm: { shortestPath: 'dijkstra', visitOrder: request.strategy },
     }), { headers: { 'content-type': 'application/json' } });
   });
   const server = buildServer(engineClient, routeDataSource());
@@ -79,6 +82,7 @@ test('POST /api/v1/routes/calculate loads the order and warehouse before calling
   });
 
   assert.equal(response.statusCode, 200);
+  const requestToEngine = requestsToEngine[0] as Record<string, unknown>;
   assert.deepEqual(requestToEngine, {
     warehouse: {
       nodes: [
@@ -103,6 +107,47 @@ test('POST /api/v1/routes/calculate loads the order and warehouse before calling
   });
   assert.equal(response.json().route.totalDistanceMeters, 3);
   assert.equal(response.json().route.status, 'CALCULATED');
+  assert.deepEqual(requestsToEngine.map((request) => (request as { strategy: string }).strategy), ['nearest_neighbor', 'input_order']);
+  assert.equal(response.json().route.conventionalDistanceMeters, 3);
+  assert.deepEqual(response.json().route.conventionalPathNodeIds, ['entry', 'storage-a', 'storage-b', 'exit']);
+  await server.close();
+});
+
+test('POST /api/v1/routes/calculate keeps the optimized route when conventional order has no path', async () => {
+  let callCount = 0;
+  const engineClient = new EngineClient('http://engine.test', 100, async (_input, init) => {
+    const request = JSON.parse(String(init?.body)) as { strategy: string };
+    callCount += 1;
+    if (request.strategy === 'input_order') {
+      return new Response(JSON.stringify({
+        error: { code: 'NO_ROUTE_FOUND', message: 'Não existe caminho válido entre os pontos solicitados.' },
+      }), { status: 422, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({
+      status: 'success',
+      pathNodeIds: ['entry', 'storage-a', 'storage-b', 'exit'],
+      stops: [
+        { nodeId: 'storage-a', sequence: 1, productIds: ['product-a'] },
+        { nodeId: 'storage-b', sequence: 2, productIds: ['product-b'] },
+      ],
+      totalDistance: 3,
+      distanceUnit: 'm',
+      algorithm: { shortestPath: 'dijkstra', visitOrder: 'nearest_neighbor' },
+    }), { headers: { 'content-type': 'application/json' } });
+  });
+  const server = buildServer(engineClient, routeDataSource());
+
+  const response = await server.inject({
+    method: 'POST',
+    url: '/api/v1/routes/calculate',
+    payload: { orderId: '11111111-1111-4111-8111-111111111111' },
+  });
+
+  assert.equal(callCount, 2);
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().route.totalDistanceMeters, 3);
+  assert.equal(response.json().route.conventionalDistanceMeters, null);
+  assert.equal(response.json().route.conventionalPathNodeIds, null);
   await server.close();
 });
 

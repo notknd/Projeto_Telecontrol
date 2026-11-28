@@ -15,6 +15,7 @@ export interface OrderRecord {
   status: string;
   createdAt: Date;
   updatedAt: Date;
+  cancelledAt: Date | null;
   items: OrderItemRecord[];
 }
 
@@ -37,6 +38,7 @@ export interface OrderDataSource {
   listOrders(): Promise<OrderRecord[]>;
   findProducts(productIds: string[]): Promise<OrderProduct[]>;
   createOrder(input: CreateOrderInput): Promise<OrderRecord>;
+  cancelOrder(orderId: string): Promise<OrderRecord | null>;
 }
 
 const orderInclude = {
@@ -45,7 +47,7 @@ const orderInclude = {
       id: true, productId: true, requestedQuantity: true, collectedQuantity: true,
       productSkuSnapshot: true, productNameSnapshot: true,
     },
-    orderBy: { createdAt: 'asc' as const },
+    orderBy: { sequence: 'asc' as const },
   },
 };
 
@@ -62,8 +64,9 @@ export function createPrismaOrderDataSource(prisma: PrismaClient = new PrismaCli
       data: {
         code: input.code,
         items: {
-          create: input.items.map((item) => ({
+          create: input.items.map((item, index) => ({
             productId: item.productId,
+            sequence: index + 1,
             requestedQuantity: item.quantity,
             productSkuSnapshot: item.productSkuSnapshot,
             productNameSnapshot: item.productNameSnapshot,
@@ -71,6 +74,25 @@ export function createPrismaOrderDataSource(prisma: PrismaClient = new PrismaCli
         },
       },
       include: orderInclude,
+    }),
+    cancelOrder: (orderId) => prisma.$transaction(async (transaction) => {
+      const cancelledAt = new Date();
+      const update = await transaction.order.updateMany({
+        where: { id: orderId, status: { in: ['PENDING', 'ROUTED', 'COLLECTING'] } },
+        data: { status: 'CANCELLED', cancelledAt },
+      });
+      if (update.count !== 1) return null;
+
+      await transaction.route.updateMany({
+        where: { orderId, status: { in: ['CALCULATED', 'IN_USE'] } },
+        data: { status: 'INVALIDATED' },
+      });
+      await transaction.collection.updateMany({
+        where: { orderId, status: 'IN_PROGRESS' },
+        data: { status: 'CANCELLED', cancelledAt },
+      });
+
+      return transaction.order.findUnique({ where: { id: orderId }, include: orderInclude });
     }),
   };
 }

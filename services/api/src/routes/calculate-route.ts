@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { EngineRouteRequest } from '../engine/contracts.js';
+import { EngineClientError } from '../engine/errors.js';
 import type { PersistedRoute, RouteDataSource, WarehouseForRoute } from './route-data-source.js';
 
 export class RouteCalculationError extends Error {
@@ -73,7 +74,7 @@ function warehouseRequest(warehouse: WarehouseForRoute, order: Awaited<ReturnTyp
   });
 
   const productsByNode = new Map<string, string[]>();
-  for (const item of order.items) {
+  for (const item of [...order.items].sort((left, right) => left.sequence - right.sequence)) {
     const productIds = productsByNode.get(item.product.warehouseNodeId) ?? [];
     productIds.push(item.productId);
     productsByNode.set(item.product.warehouseNodeId, productIds);
@@ -99,9 +100,40 @@ export function registerCalculateRoute(server: FastifyInstance, routeDataSource:
       }
       const engineRequest = warehouseRequest(await routeDataSource.findActiveWarehouse(), order);
       const engineRoute = await server.engineClient.calculateRoute(engineRequest);
-      return { orderId, route: await routeDataSource.persistRoute(order, engineRoute) };
+      let conventionalRoute;
+      try {
+        conventionalRoute = await server.engineClient.calculateRoute({ ...engineRequest, strategy: 'input_order' });
+      } catch (error) {
+        if (!(error instanceof EngineClientError) || error.kind !== 'no_route_found') throw error;
+      }
+      return { orderId, route: await routeDataSource.persistRoute(order, engineRoute, conventionalRoute) };
     },
   );
+
+  server.post<{ Body: unknown }>('/api/v1/warehouse/distance', async (request) => {
+    if (typeof request.body !== 'object' || request.body === null || Array.isArray(request.body)) {
+      throw new RouteCalculationError(400, 'INVALID_DISTANCE_REQUEST', 'Informe a origem e o destino.');
+    }
+    const body = request.body as Record<string, unknown>;
+    const fromNodeId = typeof body.fromNodeId === 'string' ? body.fromNodeId.trim() : '';
+    const toNodeId = typeof body.toNodeId === 'string' ? body.toNodeId.trim() : '';
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuid.test(fromNodeId) || !uuid.test(toNodeId)) throw new RouteCalculationError(400, 'INVALID_DISTANCE_REQUEST', 'A origem ou o destino é inválido.');
+    const warehouse = await routeDataSource.findActiveWarehouse();
+    const nodes = new Map(warehouse.nodes.map((node) => [node.id, node]));
+    if (!nodes.has(fromNodeId) || !nodes.has(toNodeId)) throw new RouteCalculationError(404, 'WAREHOUSE_NODE_NOT_FOUND', 'A origem ou o destino não foi encontrado ou está inativo.');
+    const baseRequest: EngineRouteRequest = {
+      warehouse: {
+        nodes: warehouse.nodes.map((node) => ({ id: node.id, x: Number(node.x), y: Number(node.y) })),
+        edges: warehouse.edges.map((edge) => ({ from: edge.fromNodeId, to: edge.toNodeId, distance: Number(edge.distanceMeters) })),
+      },
+      startNodeId: fromNodeId,
+      stops: [{ id: toNodeId, productIds: ['distance-query'] }],
+      strategy: 'input_order',
+    };
+    const result = await server.engineClient.calculateRoute(baseRequest);
+    return { fromNodeId, toNodeId, pathNodeIds: result.pathNodeIds, distanceMeters: result.totalDistance, distanceUnit: 'm' };
+  });
 
   server.get<{ Params: { routeId: string } }>('/api/v1/routes/:routeId', async (request) => {
     const route = await routeDataSource.findRoute(parseRouteId(request.params.routeId));

@@ -1,17 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { api, nodeFallback, type Collection, type HistoryEntry, type Order, type PersistedRoute, type Product, type Route, type Warehouse } from "./services/api";
+import type { AuthUser } from "./services/auth";
 import WarehouseMap from "./components/WarehouseMap.vue";
+import WarehouseAdminPanel from "./components/WarehouseAdminPanel.vue";
 import WmsIcon from "./components/WmsIcon.vue";
-const tabs = [
-  ["dashboard", "Painel Operacional", "dashboard", "Operação"],
-  ["orders", "Pedidos de Coleta", "orders", ""],
-  ["route", "Roteirização", "new", ""],
-  ["active", "Execução de Coleta", "active", ""],
-  ["products", "Catálogo de Produtos", "products", "Estoque & Planta"],
-  ["map", "Planta do Armazém", "map", ""],
-  ["history", "Histórico de Coletas", "history", "Gestão & Governança"],
+
+const props = defineProps<{ currentUser: AuthUser }>();
+const emit = defineEmits<{ (e: 'logout'): void }>();
+
+/** Tabs: [id, label, icon, section-label] */
+const allTabs = [
+  ["dashboard", "Painel Operacional",    "dashboard", "Operação"],
+  ["orders",    "Pedidos de Coleta",     "orders",    ""],
+  ["route",     "Roteirização e Coleta", "new",       ""],
+  ["products",  "Catálogo de Produtos",  "products",  "Estoque & Planta"],
+  ["map",       "Planta do Armazém",     "map",       ""],
+  ["history",   "Histórico de Coletas",  "history",   "Gestão & Governança"],
 ];
+
+/** OPERADOR sees only operational tabs */
+const tabs = computed(() => {
+  const role = props.currentUser.role;
+  if (role === 'OPERADOR') {
+    return allTabs.filter(t => ['dashboard', 'route', 'map'].includes(t[0]));
+  }
+  return allTabs;
+});
 const page = ref("dashboard"),
   busy = ref(false),
   error = ref(""),
@@ -96,7 +111,7 @@ const labels: Record<string, string> = {
   COMPLETED: "Concluído",
   CANCELLED: "Cancelado",
 };
-const title = computed(() => tabs.find((t) => t[0] === page.value)?.[1]);
+const title = computed(() => tabs.value.find((t) => t[0] === page.value)?.[1]);
 const number = (n: number) =>
   n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const date = (v: string) => new Date(v).toLocaleString("pt-BR");
@@ -121,13 +136,17 @@ function toggleTheme() {
 }
 async function refresh() {
   const [p, o, h, w] = await Promise.all([api.products(), api.orders(), api.history(), api.warehouse()]);
-  products.value = p;
+  const productsWithNodes = p.map((product) => ({
+    ...product,
+    warehouseNode: w.nodes.find((node) => node.id === product.warehouseNodeId) ?? product.warehouseNode,
+  }));
+  products.value = productsWithNodes;
   warehouse.value = w;
   orders.value = o.map((order) => ({
     ...order,
     items: order.items.map((item) => ({
       ...item,
-      product: p.find((product) => product.id === item.productId) ?? item.product ?? ({
+      product: productsWithNodes.find((product) => product.id === item.productId) ?? item.product ?? ({
         id: item.productId,
         sku: item.productSkuSnapshot,
         name: item.productNameSnapshot,
@@ -181,8 +200,8 @@ function persistSession() {
 function normalizeRoute(raw: PersistedRoute, order: Order): Route {
   return {
     ...raw,
-    conventionalDistanceMeters: null,
-    conventionalPathNodeIds: null,
+    conventionalDistanceMeters: raw.conventionalDistanceMeters,
+    conventionalPathNodeIds: raw.conventionalPathNodeIds,
     steps: raw.pathNodeIds.map((warehouseNodeId, index) => ({ warehouseNodeId, sequence: index + 1 })),
     stops: raw.stops.map((stop) => ({
       ...stop,
@@ -207,9 +226,9 @@ async function perform(action: () => Promise<unknown>, message = "") {
     busy.value = false;
   }
 }
-function openOrder(o: Order, target = "route") {
+function openOrder(o: Order) {
   selectedId.value = o.id;
-  page.value = target;
+  page.value = "route";
 }
 function openHistoryEntry(entry: HistoryEntry) {
   const order = orders.value.find((candidate) => candidate.id === entry.order.id);
@@ -217,7 +236,7 @@ function openHistoryEntry(entry: HistoryEntry) {
     error.value = "O pedido deste registro não está disponível na lista da API.";
     return;
   }
-  openOrder(order, "route");
+  openOrder(order);
 }
 function editProduct(p?: Product) {
   editingId.value = p?.id ?? "";
@@ -233,14 +252,25 @@ function editProduct(p?: Product) {
       }
     : blankProduct();
 }
-const saveProduct = () =>
-  perform(async () => {
-    if (editingId.value) throw new Error("A API atual não oferece edição de produtos.");
-    await api.createProduct({ ...productDraft.value, category: productDraft.value.category.trim() || undefined });
+const saveProduct = () => {
+  const productId = editingId.value;
+  return perform(async () => {
+    const input = { ...productDraft.value, category: productDraft.value.category.trim() || null };
+    if (productId) await api.updateProduct(productId, input);
+    else await api.createProduct(input);
     productDraft.value = blankProduct();
     editingId.value = "";
     await refresh();
-  }, "Produto salvo.");
+  }, productId ? "Produto atualizado." : "Produto criado.");
+};
+function cancelSelectedOrder() {
+  const order = selected.value;
+  if (!order || !window.confirm(`Cancelar o pedido ${order.code}? Quantidades já coletadas e estoque baixado serão preservados.`)) return;
+  void perform(async () => {
+    await api.cancelOrder(order.id);
+    await refresh();
+  }, "Pedido cancelado.");
+}
 async function createOrder() {
   const items = Object.entries(quantities.value)
     .filter(([, q]) => q > 0)
@@ -287,7 +317,6 @@ const start = () =>
       const currentRoute = current.routes.find((candidate) => candidate.id === routeId);
       if (currentRoute) currentRoute.status = "IN_USE";
     }
-    page.value = "active";
   }, "Coleta iniciada.");
 const confirmItem = (id: string) =>
   perform(async () => {
@@ -426,7 +455,7 @@ function exportHistory() {
 function shortcut(e: KeyboardEvent) {
   if (
     e.code === "Space" &&
-    page.value === "active" &&
+    page.value === "route" &&
     collection.value &&
     nextItem.value &&
     !busy.value &&
@@ -518,6 +547,14 @@ onUnmounted(() => {
           >
             Atualizar dados</button
           ><span class="pill">Ambiente local</span>
+          <span class="user-pill">
+            <span class="user-avatar">{{ currentUser.username[0].toUpperCase() }}</span>
+            <span class="user-info">
+              <strong>{{ currentUser.username }}</strong>
+              <small>{{ currentUser.role }}</small>
+            </span>
+          </span>
+          <button class="btn light sm" @click="emit('logout')">Sair</button>
         </div>
       </header>
       <main class="content" :aria-busy="busy">
@@ -530,7 +567,7 @@ onUnmounted(() => {
             </h1>
             <p>Gestão de pedidos, estoque e deslocamento · CD Principal</p>
           </div>
-          <div class="title-actions">
+          <div v-if="page === 'dashboard'" class="title-actions">
             <button class="btn light" @click="page = 'orders'">
               Emitir Pedido</button
             ><button class="btn light" @click="page = 'route'">
@@ -647,7 +684,7 @@ onUnmounted(() => {
                       <strong>{{ o.code }}</strong
                       ><button
                         class="btn light"
-                        @click="openOrder(o, 'active')"
+                        @click="openOrder(o)"
                       >
                         Continuar coleta
                       </button>
@@ -751,8 +788,8 @@ onUnmounted(() => {
                       <td>
                         <button
                           class="btn light"
-                          disabled
-                          title="A API atual não oferece atualização de produto"
+                          :disabled="busy"
+                          @click="editProduct(p)"
                         >
                           Editar
                         </button>
@@ -832,10 +869,11 @@ onUnmounted(() => {
                       <button
                         type="button"
                         class="btn light"
+                        :disabled="busy"
                         @click="editProduct()"
                       >
-                        Limpar</button
-                      ><button class="btn primary">Salvar produto</button>
+                        {{ editingId ? "Cancelar edição" : "Limpar" }}</button
+                      ><button class="btn primary">{{ editingId ? "Atualizar produto" : "Salvar produto" }}</button>
                     </div>
                   </fieldset>
                 </form>
@@ -896,10 +934,7 @@ onUnmounted(() => {
                         <button
                           class="btn light"
                           @click="
-                            openOrder(
-                              o,
-                              o.status === 'COLLECTING' ? 'active' : 'route',
-                            )
+                            openOrder(o)
                           "
                         >
                           Abrir pedido →
@@ -969,7 +1004,7 @@ onUnmounted(() => {
             </aside>
           </div></template
         >
-        <template v-if="['route', 'active', 'map'].includes(page)"
+        <template v-if="['route', 'map'].includes(page)"
           ><section class="card selector">
             <label
               >Pedido<select
@@ -1000,10 +1035,15 @@ onUnmounted(() => {
                 @click="start"
               >
                 Iniciar coleta</button
-              ><button v-if="['PENDING', 'ROUTED', 'COLLECTING'].includes(selected.status)" class="btn danger" disabled title="A API atual não oferece cancelamento de pedidos">Cancelar pedido</button>
+              ><button
+                v-if="['PENDING', 'ROUTED', 'COLLECTING'].includes(selected.status)"
+                class="btn danger"
+                :disabled="busy"
+                @click="cancelSelectedOrder"
+              >Cancelar pedido</button>
             </div>
           </section>
-          <div v-if="page === 'active' && collection" class="banner">
+          <div v-if="page === 'route' && collection" class="banner">
             <div>
               <small>PRÓXIMO ITEM · TEMPO DECORRIDO {{ elapsed }}</small>
               <h2>
@@ -1281,7 +1321,9 @@ onUnmounted(() => {
             <section v-else class="card empty">
               Selecione ou crie um pedido para planejar a coleta.
             </section>
-          </div></template
+          </div>
+          <WarehouseAdminPanel v-if="page === 'map'" :warehouse="warehouse" @saved="refresh" />
+          </template
         >
         <template v-if="page === 'history'"
           ><section class="card">

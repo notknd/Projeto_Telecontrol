@@ -2,7 +2,7 @@ services:
   db:
     image: postgres:17-alpine
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-smartpick}
       POSTGRES_USER: ${POSTGRES_USER:-smartpick}
@@ -35,6 +35,8 @@ services:
       # Docker uses the internal service DNS; the native .env keeps 127.0.0.1.
       ENGINE_URL: http://engine:8000
       DATABASE_URL: postgresql://${POSTGRES_USER:-smartpick}:${POSTGRES_PASSWORD:-senhasegura}@db:5432/${POSTGRES_DB:-smartpick}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-smartpick-dev-secret-change-in-production}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
     command: >
       sh -c "npx prisma migrate deploy --schema prisma/schema.prisma &&
       npx prisma db seed --schema prisma/schema.prisma && npm run start"

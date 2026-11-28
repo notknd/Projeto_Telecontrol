@@ -6,7 +6,7 @@ export interface EngineRouteRequest {
   startNodeId: string;
   stops: Array<{ id: string; productIds: string[] }>;
   endNodeId?: string;
-  strategy: 'nearest_neighbor';
+  strategy: 'nearest_neighbor' | 'input_order';
 }
 
 export interface EngineRouteResponse {
@@ -15,7 +15,7 @@ export interface EngineRouteResponse {
   stops: Array<{ nodeId: string; sequence: number; productIds: string[] }>;
   totalDistance: number;
   distanceUnit: 'm';
-  algorithm: { shortestPath: 'dijkstra'; visitOrder: 'nearest_neighbor' };
+  algorithm: { shortestPath: 'dijkstra'; visitOrder: 'nearest_neighbor' | 'input_order' };
 }
 
 export interface EngineRouteError {
@@ -40,7 +40,7 @@ export function isEngineRouteRequest(value: unknown): value is EngineRouteReques
   if (value.endNodeId !== undefined && (typeof value.endNodeId !== 'string' || value.endNodeId.trim().length === 0)) {
     return false;
   }
-  if (value.strategy !== 'nearest_neighbor') return false;
+  if (value.strategy !== 'nearest_neighbor' && value.strategy !== 'input_order') return false;
 
   const { nodes, edges } = value.warehouse;
   if (!Array.isArray(nodes) || nodes.length === 0 || !Array.isArray(edges) || !Array.isArray(value.stops) || value.stops.length === 0) {
@@ -86,7 +86,7 @@ export function isEngineRouteResponse(value: unknown): value is EngineRouteRespo
   const pathNodeIds = value.pathNodeIds;
   if (!Array.isArray(value.stops) || !Number.isFinite(value.totalDistance) || (value.totalDistance as number) < 0) return false;
   if (value.distanceUnit !== 'm' || !isRecord(value.algorithm)) return false;
-  if (value.algorithm.shortestPath !== 'dijkstra' || value.algorithm.visitOrder !== 'nearest_neighbor') return false;
+  if (value.algorithm.shortestPath !== 'dijkstra' || value.algorithm.visitOrder !== 'nearest_neighbor' && value.algorithm.visitOrder !== 'input_order') return false;
 
   const stopNodeIds = new Set<string>();
   return value.stops.every((stop, index) => {
@@ -109,6 +109,7 @@ export function matchesEngineRouteRequest(
   response: EngineRouteResponse,
   request: EngineRouteRequest,
 ): boolean {
+  if (response.algorithm.visitOrder !== request.strategy) return false;
   if (response.pathNodeIds[0] !== request.startNodeId) return false;
   if (request.endNodeId && response.pathNodeIds.at(-1) !== request.endNodeId) return false;
   if (response.stops.length !== request.stops.length) return false;

@@ -46,6 +46,7 @@ function orderResponse(order: OrderRecord) {
   return {
     id: order.id, code: order.code, status: order.status,
     createdAt: order.createdAt.toISOString(), updatedAt: order.updatedAt.toISOString(),
+    cancelledAt: order.cancelledAt?.toISOString() ?? null,
     items: order.items.map((item) => ({ ...item })),
   };
 }
@@ -83,5 +84,17 @@ export function registerOrderRoutes(server: FastifyInstance, dataSource: OrderDa
     };
     const order = await dataSource.createOrder(input);
     return reply.status(201).send({ order: orderResponse(order) });
+  });
+
+  server.post<{ Params: { orderId: string } }>('/api/v1/orders/:orderId/cancel', async (request) => {
+    const orderId = parseUuid(request.params.orderId);
+    if (!orderId) throw new OrderRequestError(400, 'INVALID_ORDER_REQUEST', 'O identificador do pedido é inválido.');
+    const order = await dataSource.cancelOrder(orderId);
+    if (order) return { order: orderResponse(order) };
+
+    if (!(await dataSource.findOrder(orderId))) {
+      throw new OrderRequestError(404, 'ORDER_NOT_FOUND', 'O pedido solicitado não foi encontrado.');
+    }
+    throw new OrderRequestError(422, 'ORDER_NOT_CANCELLABLE', 'Somente pedidos pendentes, roteados ou em coleta podem ser cancelados.');
   });
 }
