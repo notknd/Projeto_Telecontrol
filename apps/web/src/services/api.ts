@@ -23,10 +23,13 @@ export interface HistoryEntry { collectionId: string; order: { id: string; code:
 
 export async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   let response: Response;
+  const token = localStorage.getItem('smartpick-auth-token');
+  const headers: Record<string, string> = body === undefined ? {} : { "content-type": "application/json" };
+  if (token) headers['authorization'] = `Bearer ${token}`;
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
-      headers: body === undefined ? {} : { "content-type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(20000),
     });

@@ -1,4 +1,5 @@
 import { PrismaClient, WarehouseNodeType } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
@@ -142,7 +143,23 @@ async function seed() {
     }
   }
 
-  console.info('Seed concluída: 15 nós, 30 conexões, 15 produtos e 5 pedidos de demonstração.');
+  // ── Default users ──────────────────────────────────────────────────────────
+  const defaultUsers = [
+    { username: 'admin',    password: 'admin123',    role: 'ADMIN'    as const },
+    { username: 'gestor',   password: 'gestor123',   role: 'GESTOR'   as const },
+    { username: 'operador', password: 'operador123', role: 'OPERADOR' as const },
+  ];
+
+  for (const { username, password, role } of defaultUsers) {
+    const passwordHash = await bcrypt.hash(password, 12);
+    await prisma.user.upsert({
+      where: { username },
+      create: { username, passwordHash, role, isActive: true },
+      update: { role, isActive: true },
+    });
+  }
+
+  console.info('Seed concluída: 15 nós, 30 conexões, 15 produtos, 5 pedidos de demonstração e 3 usuários padrão.');
 }
 
 seed()

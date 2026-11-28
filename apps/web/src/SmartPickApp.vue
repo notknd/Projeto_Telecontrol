@@ -1,17 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { api, nodeFallback, type Collection, type HistoryEntry, type Order, type PersistedRoute, type Product, type Route, type Warehouse } from "./services/api";
+import type { AuthUser } from "./services/auth";
 import WarehouseMap from "./components/WarehouseMap.vue";
 import WarehouseAdminPanel from "./components/WarehouseAdminPanel.vue";
 import WmsIcon from "./components/WmsIcon.vue";
-const tabs = [
-  ["dashboard", "Painel Operacional", "dashboard", "Operação"],
-  ["orders", "Pedidos de Coleta", "orders", ""],
-  ["route", "Roteirização e Coleta", "new", ""],
-  ["products", "Catálogo de Produtos", "products", "Estoque & Planta"],
-  ["map", "Planta do Armazém", "map", ""],
-  ["history", "Histórico de Coletas", "history", "Gestão & Governança"],
+
+const props = defineProps<{ currentUser: AuthUser }>();
+const emit = defineEmits<{ (e: 'logout'): void }>();
+
+/** Tabs: [id, label, icon, section-label] */
+const allTabs = [
+  ["dashboard", "Painel Operacional",    "dashboard", "Operação"],
+  ["orders",    "Pedidos de Coleta",     "orders",    ""],
+  ["route",     "Roteirização e Coleta", "new",       ""],
+  ["products",  "Catálogo de Produtos",  "products",  "Estoque & Planta"],
+  ["map",       "Planta do Armazém",     "map",       ""],
+  ["history",   "Histórico de Coletas",  "history",   "Gestão & Governança"],
 ];
+
+/** OPERADOR sees only operational tabs */
+const tabs = computed(() => {
+  const role = props.currentUser.role;
+  if (role === 'OPERADOR') {
+    return allTabs.filter(t => ['dashboard', 'route', 'map'].includes(t[0]));
+  }
+  return allTabs;
+});
 const page = ref("dashboard"),
   busy = ref(false),
   error = ref(""),
@@ -532,6 +547,14 @@ onUnmounted(() => {
           >
             Atualizar dados</button
           ><span class="pill">Ambiente local</span>
+          <span class="user-pill">
+            <span class="user-avatar">{{ currentUser.username[0].toUpperCase() }}</span>
+            <span class="user-info">
+              <strong>{{ currentUser.username }}</strong>
+              <small>{{ currentUser.role }}</small>
+            </span>
+          </span>
+          <button class="btn light sm" @click="emit('logout')">Sair</button>
         </div>
       </header>
       <main class="content" :aria-busy="busy">
