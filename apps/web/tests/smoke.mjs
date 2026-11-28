@@ -25,6 +25,7 @@ let order = { id: "order-1", code: "PED-TESTE", status: "PENDING", createdAt: "2
     requestedQuantity: 2, collectedQuantity: 0 }], routes: [], collections: [] };
 const route = { id: "route-1", orderId: order.id, status: "CALCULATED", algorithm: "DIJKSTRA+NEAREST_NEIGHBOR",
   totalDistanceMeters: 26, distanceUnit: "m", pathNodeIds: ["entry", "aisle", "storage-a", "aisle", "cross", "storage-b", "storage-c", "exit"],
+  conventionalDistanceMeters: 31, conventionalPathNodeIds: ["entry", "aisle", "storage-a", "aisle", "cross", "storage-b", "storage-c", "exit"],
   stops: [{ nodeId: "storage-a", sequence: 1, productIds: [product.id] }] };
 let failAll = false;
 let failCalculation = false;
@@ -59,6 +60,7 @@ try {
     }
     if (path === "/api/v1/collections/history") return send({ collections: [] });
     if (path === "/api/v1/warehouse") return send({ warehouse });
+    if (path === "/api/v1/warehouse/distance" && request.method() === "POST") return send({ pathNodeIds: ["entry", "aisle", "storage-a"], distanceMeters: 7, distanceUnit: "m" });
     if (path === "/api/v1/routes/calculate") {
       if (failCalculation) return send({ error: { message: "Motor indisponível. Tente novamente." } }, 503);
       assert.deepEqual(request.postDataJSON(), { orderId: order.id });
@@ -102,7 +104,7 @@ try {
   await page.getByLabel("Origem", { exact: true }).selectOption("entry");
   await page.getByLabel("Destino", { exact: true }).selectOption("storage-a");
   await page.getByRole("button", { name: "Consultar distância", exact: true }).click();
-  assert.match(await page.getByRole("alert").innerText(), /API ainda não oferece consulta de distância/);
+  assert.match(await page.locator(".distance-result").innerText(), /7 m/);
   await page.screenshot({ path: `${output}/map.png`, fullPage: true });
 
   await page.getByRole("button", { name: "Roteirizar Pedidos", exact: true }).click();
@@ -128,7 +130,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "A tela mobile não deve transbordar");
   assert.deepEqual(pageErrors, []);
-  console.log("PASS: carga da API, erro e recálculo de rota, mapa 2D/animação, redução de movimento, distância indisponível, erro de API e viewport mobile.");
+  console.log("PASS: carga da API, erro e recálculo de rota, comparação, mapa 2D/animação, consulta de distância, cancelamento, edição de produto e viewport mobile.");
 } finally {
   await browser.close();
   await server?.close();

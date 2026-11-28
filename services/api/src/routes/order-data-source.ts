@@ -47,7 +47,7 @@ const orderInclude = {
       id: true, productId: true, requestedQuantity: true, collectedQuantity: true,
       productSkuSnapshot: true, productNameSnapshot: true,
     },
-    orderBy: { createdAt: 'asc' as const },
+    orderBy: { sequence: 'asc' as const },
   },
 };
 
@@ -64,8 +64,9 @@ export function createPrismaOrderDataSource(prisma: PrismaClient = new PrismaCli
       data: {
         code: input.code,
         items: {
-          create: input.items.map((item) => ({
+          create: input.items.map((item, index) => ({
             productId: item.productId,
+            sequence: index + 1,
             requestedQuantity: item.quantity,
             productSkuSnapshot: item.productSkuSnapshot,
             productNameSnapshot: item.productNameSnapshot,

@@ -44,6 +44,9 @@ export interface PublicApiError {
 }
 
 export function toPublicApiError(error: unknown): PublicApiError {
+  if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002') {
+    return { statusCode: 409, body: { error: { code: 'DUPLICATE_RESOURCE', message: 'Já existe um registro com esses dados.' } } };
+  }
   if (error instanceof EngineClientError) {
     return {
       statusCode: error.statusCode,

@@ -47,6 +47,27 @@ try {
   const productList = await (await page.request.get(`${base}/api/v1/products`)).json();
   const cancelProduct = productList.products.find((product) => product.name === "Caixa organizadora");
   assert.ok(cancelProduct, "A seeded product is available for the cancellation flow");
+  const productByName = new Map(productList.products.map((product) => [product.name, product]));
+  const conventionalProducts = ["Caneca térmica", "Caixa organizadora"].map((name) => productByName.get(name));
+  assert.equal(conventionalProducts.length, 2);
+  assert.ok(conventionalProducts.every(Boolean));
+  const comparisonOrderResponse = await page.request.post(`${base}/api/v1/orders`, {
+    data: {
+      code: `UI-CONVENTIONAL-${Date.now()}`,
+      items: conventionalProducts.map((product) => ({ productId: product.id, quantity: 1 })),
+    },
+  });
+  assert.equal(comparisonOrderResponse.status(), 201);
+  const comparisonOrder = (await comparisonOrderResponse.json()).order;
+  const comparisonResponse = await page.request.post(`${base}/api/v1/routes/calculate`, {
+    data: { orderId: comparisonOrder.id },
+  });
+  assert.equal(comparisonResponse.status(), 200);
+  const comparisonRoute = (await comparisonResponse.json()).route;
+  assert.ok(
+    comparisonRoute.conventionalDistanceMeters > comparisonRoute.totalDistanceMeters,
+    "Conventional route must follow the submitted item sequence and retain its own distance",
+  );
   const cancellationOrderResponse = await page.request.post(`${base}/api/v1/orders`, {
     data: { code: cancelCode, items: [{ productId: cancelProduct.id, quantity: 1 }] },
   });
@@ -229,8 +250,66 @@ try {
   await page
     .getByRole("button", { name: "Consultar distância", exact: true })
     .click();
-  await page.getByRole("alert").waitFor();
-  assert.match(await page.getByRole("alert").innerText(), /API ainda não oferece consulta de distância/i);
+  await page.locator(".distance-result").waitFor();
+  assert.match(await page.locator(".distance-result").innerText(), /Menor percurso:/);
+  assert.match(await page.locator(".distance-result").innerText(), /m/);
+  const storageNode = (await (await page.request.get(`${base}/api/v1/warehouse`)).json()).warehouse.nodes.find((node) => node.code === "STORAGE-A-01");
+  assert.ok(storageNode);
+  assert.equal((await page.request.post(`${base}/api/v1/warehouse/distance`, { data: { fromNodeId: storageNode.id, toNodeId: storageNode.id } })).status(), 200);
+  await page.getByRole("heading", { name: "Gerenciar planta", exact: true }).waitFor();
+  await page.getByLabel("Código", { exact: true }).fill(`AISLE-UI-${Date.now()}`);
+  await page.getByLabel("Tipo", { exact: true }).selectOption("AISLE");
+  await page.getByLabel("X (m)", { exact: true }).fill("18");
+  await page.getByLabel("Y (m)", { exact: true }).fill("8");
+  const newNodeCode = await page.getByLabel("Código", { exact: true }).inputValue();
+  await page.getByRole("button", { name: "Criar posição", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('main[aria-busy="true"]'));
+  const warehouseAfterNodeCreate = await (await page.request.get(`${base}/api/v1/warehouse`)).json();
+  assert.ok(warehouseAfterNodeCreate.warehouse.nodes.some((node) => node.code === newNodeCode));
+  const newNodeRow = page.locator(".admin-list").first().locator("li").filter({ hasText: newNodeCode });
+  await newNodeRow.getByRole("button", { name: "Editar", exact: true }).click();
+  await page.getByLabel("X (m)", { exact: true }).fill("19");
+  await page.getByLabel("Rótulo", { exact: true }).fill("Corredor integrado");
+  await page.getByRole("button", { name: "Salvar posição", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('main[aria-busy="true"]'));
+  const warehouseAfterNodeEdit = await (await page.request.get(`${base}/api/v1/warehouse`)).json();
+  const editedNode = warehouseAfterNodeEdit.warehouse.nodes.find((node) => node.code === newNodeCode);
+  assert.equal(editedNode.x, 19);
+  assert.equal(editedNode.label, "Corredor integrado");
+  const edgeManagement = page.locator(".admin-columns > section").nth(1);
+  await edgeManagement.getByLabel("De", { exact: true }).selectOption({ label: "STORAGE-C-01" });
+  await edgeManagement.getByLabel("Para", { exact: true }).selectOption({ label: newNodeCode });
+  await edgeManagement.getByLabel("Distância (m)", { exact: true }).fill("2.5");
+  await edgeManagement.getByRole("button", { name: "Criar conexão", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('main[aria-busy="true"]'));
+  const newEdgeRow = edgeManagement.locator(".admin-list li").filter({ hasText: `${newNodeCode}` });
+  await newEdgeRow.getByRole("button", { name: "Editar", exact: true }).click();
+  await edgeManagement.getByLabel("Distância (m)", { exact: true }).fill("3.5");
+  await edgeManagement.getByRole("button", { name: "Salvar conexão", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('main[aria-busy="true"]'));
+  const warehouseAfterEdgeEdit = await (await page.request.get(`${base}/api/v1/warehouse`)).json();
+  const editedEdge = warehouseAfterEdgeEdit.warehouse.edges.find((edge) => edge.toNodeId === editedNode.id);
+  assert.equal(editedEdge?.distanceMeters, 3.5);
+  const editedEdgeRow = edgeManagement.locator(".admin-list li").filter({ hasText: newNodeCode });
+  page.once("dialog", (dialog) => dialog.accept());
+  await editedEdgeRow.getByRole("button", { name: "Desativar", exact: true }).click();
+  await page.waitForFunction(async ({ base, edgeId }) => {
+    const response = await fetch(`${base}/api/v1/warehouse`);
+    const { warehouse } = await response.json();
+    return !warehouse.edges.some((edge) => edge.id === edgeId);
+  }, { base, edgeId: editedEdge.id });
+  const warehouseAfterEdgeDeactivate = await (await page.request.get(`${base}/api/v1/warehouse`)).json();
+  assert.equal(warehouseAfterEdgeDeactivate.warehouse.edges.some((edge) => edge.id === editedEdge?.id), false);
+  const updatedNodeRow = page.locator(".admin-list").first().locator("li").filter({ hasText: newNodeCode });
+  page.once("dialog", (dialog) => dialog.accept());
+  await updatedNodeRow.getByRole("button", { name: "Desativar", exact: true }).click();
+  await page.waitForFunction(async ({ base, nodeId }) => {
+    const response = await fetch(`${base}/api/v1/warehouse`);
+    const { warehouse } = await response.json();
+    return !warehouse.nodes.some((node) => node.id === nodeId);
+  }, { base, nodeId: editedNode.id });
+  const warehouseAfterNodeDeactivate = await (await page.request.get(`${base}/api/v1/warehouse`)).json();
+  assert.equal(warehouseAfterNodeDeactivate.warehouse.nodes.some((node) => node.id === editedNode.id), false);
   await page.getByRole("button", { name: /STORAGE-A-01:/ }).click();
   assert.match(
     await page.locator(".split-layout > section").last().innerText(),
@@ -239,8 +318,8 @@ try {
   await page
     .getByLabel("Pedido", { exact: true })
     .selectOption({ label: `${code} · Concluído` });
-  assert.equal(await page.getByLabel("Convencional", { exact: true }).count(), 0,
-    "Conventional route comparison is not returned by the API yet");
+  assert.equal(await page.getByLabel("Convencional", { exact: true }).count(), 1,
+    "The calculated route exposes a conventional comparison layer");
   await page
     .getByRole("button", { name: "Animar percurso", exact: true })
     .click();

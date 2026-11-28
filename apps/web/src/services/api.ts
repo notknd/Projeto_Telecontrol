@@ -1,11 +1,14 @@
 export interface WarehouseOption { id: string; code: string; name: string; isActive: boolean }
 export interface WarehouseNode { id: string; code: string; type: string; x: number; y: number; label: string | null; isActive: boolean }
 export interface Warehouse { nodes: WarehouseNode[]; edges: { id: string; fromNodeId: string; toNodeId: string; distanceMeters: number }[] }
+export interface WarehouseNodeDraft { code: string; type: string; x: number; y: number; label?: string | null }
+export interface WarehouseEdgeDraft { fromNodeId: string; toNodeId: string; distanceMeters: number }
 export interface Product { id: string; sku: string; name: string; category: string | null; weightKg: number; stockQuantity: number; warehouseNodeId: string; isActive: boolean; warehouseNode: WarehouseNode }
 export interface OrderItem { id: string; productId: string; productSkuSnapshot: string; productNameSnapshot: string; requestedQuantity: number; collectedQuantity: number; product: Product }
 export interface PersistedRoute {
   id: string; orderId: string; status: string; algorithm: string; totalDistanceMeters: number;
   distanceUnit: string; pathNodeIds: string[];
+  conventionalDistanceMeters: number | null; conventionalPathNodeIds: string[] | null;
   stops: { nodeId: string; sequence: number; productIds: string[] }[];
 }
 export interface Route extends PersistedRoute {
@@ -42,10 +45,13 @@ async function list<T>(path: string, key: string): Promise<T[]> {
 const nodeFallback = (id: string): WarehouseNode => ({ id, code: id || "—", type: "STORAGE", x: 0, y: 0, label: null, isActive: true });
 
 export const api = {
-  // These endpoints are not part of the consolidated API yet. Keep the old view explicit about that.
   warehouses: async (): Promise<WarehouseOption[]> => { throw new Error("A API ainda não disponibiliza a lista de armazéns."); },
   warehouse: async (_warehouseId?: string): Promise<Warehouse> => (await request<{ warehouse: Warehouse }>("/warehouse")).warehouse,
-  distance: async (_fromNodeId: string, _toNodeId: string): Promise<{ pathNodeIds: string[]; distanceMeters: number }> => { throw new Error("A API ainda não oferece consulta de distância entre posições."); },
+  distance: async (fromNodeId: string, toNodeId: string) => request<{ fromNodeId: string; toNodeId: string; pathNodeIds: string[]; distanceMeters: number; distanceUnit: string }>("/warehouse/distance", "POST", { fromNodeId, toNodeId }),
+  createWarehouseNode: async (body: WarehouseNodeDraft) => (await request<{ node: WarehouseNode }>("/warehouse/nodes", "POST", body)).node,
+  updateWarehouseNode: async (id: string, body: Partial<WarehouseNodeDraft & { isActive: boolean }>) => (await request<{ node: WarehouseNode }>(`/warehouse/nodes/${id}`, "PATCH", body)).node,
+  createWarehouseEdge: async (body: WarehouseEdgeDraft) => request<{ edge: Warehouse["edges"][number] }>("/warehouse/edges", "POST", body),
+  updateWarehouseEdge: async (id: string, body: { distanceMeters?: number; isActive?: boolean }) => request<{ edge: Warehouse["edges"][number] }>(`/warehouse/edges/${id}`, "PATCH", body),
   products: async (_warehouseId?: string) => (await list<Omit<Product, "warehouseNode"> & { warehouseNode?: WarehouseNode }>("/products", "products"))
     .map((product) => ({ ...product, warehouseNode: product.warehouseNode ?? nodeFallback(product.warehouseNodeId) })),
   orders: async (_warehouseId?: string) => (await list<Omit<Order, "routes" | "collections"> & { routes?: Route[]; collections?: Collection[] }>("/orders", "orders"))

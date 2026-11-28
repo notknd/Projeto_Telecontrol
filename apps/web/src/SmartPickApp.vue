@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { api, nodeFallback, type Collection, type HistoryEntry, type Order, type PersistedRoute, type Product, type Route, type Warehouse } from "./services/api";
 import WarehouseMap from "./components/WarehouseMap.vue";
+import WarehouseAdminPanel from "./components/WarehouseAdminPanel.vue";
 import WmsIcon from "./components/WmsIcon.vue";
 const tabs = [
   ["dashboard", "Painel Operacional", "dashboard", "Operação"],
@@ -185,8 +186,8 @@ function persistSession() {
 function normalizeRoute(raw: PersistedRoute, order: Order): Route {
   return {
     ...raw,
-    conventionalDistanceMeters: null,
-    conventionalPathNodeIds: null,
+    conventionalDistanceMeters: raw.conventionalDistanceMeters,
+    conventionalPathNodeIds: raw.conventionalPathNodeIds,
     steps: raw.pathNodeIds.map((warehouseNodeId, index) => ({ warehouseNodeId, sequence: index + 1 })),
     stops: raw.stops.map((stop) => ({
       ...stop,
@@ -1302,7 +1303,9 @@ onUnmounted(() => {
             <section v-else class="card empty">
               Selecione ou crie um pedido para planejar a coleta.
             </section>
-          </div></template
+          </div>
+          <WarehouseAdminPanel v-if="page === 'map'" :warehouse="warehouse" @saved="refresh" />
+          </template
         >
         <template v-if="page === 'history'"
           ><section class="card">

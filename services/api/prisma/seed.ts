@@ -87,7 +87,7 @@ async function seed() {
       update: { status: 'PENDING', completedAt: null, cancelledAt: null },
     });
 
-    for (const item of order.items) {
+    for (const [index, item] of order.items.entries()) {
       const product = productBySku.get(item.sku);
       if (!product) throw new Error(`Produto ausente na seed: ${item.sku}`);
       await prisma.orderItem.upsert({
@@ -95,11 +95,13 @@ async function seed() {
         create: {
           orderId: persistedOrder.id,
           productId: product.id,
+          sequence: index + 1,
           requestedQuantity: item.quantity,
           productSkuSnapshot: product.sku,
           productNameSnapshot: product.name,
         },
         update: {
+          sequence: index + 1,
           requestedQuantity: item.quantity,
           collectedQuantity: 0,
           productSkuSnapshot: product.sku,
