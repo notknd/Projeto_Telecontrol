@@ -121,13 +121,17 @@ function toggleTheme() {
 }
 async function refresh() {
   const [p, o, h, w] = await Promise.all([api.products(), api.orders(), api.history(), api.warehouse()]);
-  products.value = p;
+  const productsWithNodes = p.map((product) => ({
+    ...product,
+    warehouseNode: w.nodes.find((node) => node.id === product.warehouseNodeId) ?? product.warehouseNode,
+  }));
+  products.value = productsWithNodes;
   warehouse.value = w;
   orders.value = o.map((order) => ({
     ...order,
     items: order.items.map((item) => ({
       ...item,
-      product: p.find((product) => product.id === item.productId) ?? item.product ?? ({
+      product: productsWithNodes.find((product) => product.id === item.productId) ?? item.product ?? ({
         id: item.productId,
         sku: item.productSkuSnapshot,
         name: item.productNameSnapshot,
@@ -233,14 +237,25 @@ function editProduct(p?: Product) {
       }
     : blankProduct();
 }
-const saveProduct = () =>
-  perform(async () => {
-    if (editingId.value) throw new Error("A API atual não oferece edição de produtos.");
-    await api.createProduct({ ...productDraft.value, category: productDraft.value.category.trim() || undefined });
+const saveProduct = () => {
+  const productId = editingId.value;
+  return perform(async () => {
+    const input = { ...productDraft.value, category: productDraft.value.category.trim() || null };
+    if (productId) await api.updateProduct(productId, input);
+    else await api.createProduct(input);
     productDraft.value = blankProduct();
     editingId.value = "";
     await refresh();
-  }, "Produto salvo.");
+  }, productId ? "Produto atualizado." : "Produto criado.");
+};
+function cancelSelectedOrder() {
+  const order = selected.value;
+  if (!order || !window.confirm(`Cancelar o pedido ${order.code}? Quantidades já coletadas e estoque baixado serão preservados.`)) return;
+  void perform(async () => {
+    await api.cancelOrder(order.id);
+    await refresh();
+  }, "Pedido cancelado.");
+}
 async function createOrder() {
   const items = Object.entries(quantities.value)
     .filter(([, q]) => q > 0)
@@ -751,8 +766,8 @@ onUnmounted(() => {
                       <td>
                         <button
                           class="btn light"
-                          disabled
-                          title="A API atual não oferece atualização de produto"
+                          :disabled="busy"
+                          @click="editProduct(p)"
                         >
                           Editar
                         </button>
@@ -832,10 +847,11 @@ onUnmounted(() => {
                       <button
                         type="button"
                         class="btn light"
+                        :disabled="busy"
                         @click="editProduct()"
                       >
-                        Limpar</button
-                      ><button class="btn primary">Salvar produto</button>
+                        {{ editingId ? "Cancelar edição" : "Limpar" }}</button
+                      ><button class="btn primary">{{ editingId ? "Atualizar produto" : "Salvar produto" }}</button>
                     </div>
                   </fieldset>
                 </form>
@@ -1000,7 +1016,12 @@ onUnmounted(() => {
                 @click="start"
               >
                 Iniciar coleta</button
-              ><button v-if="['PENDING', 'ROUTED', 'COLLECTING'].includes(selected.status)" class="btn danger" disabled title="A API atual não oferece cancelamento de pedidos">Cancelar pedido</button>
+              ><button
+                v-if="['PENDING', 'ROUTED', 'COLLECTING'].includes(selected.status)"
+                class="btn danger"
+                :disabled="busy"
+                @click="cancelSelectedOrder"
+              >Cancelar pedido</button>
             </div>
           </section>
           <div v-if="page === 'active' && collection" class="banner">

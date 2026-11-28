@@ -22,6 +22,7 @@ function productsDataSource(overrides: Partial<ProductDataSource> = {}): Product
     async findProduct(requestedId) { return requestedId === productId ? product() : null; },
     async listProducts() { return [product()]; },
     async createProduct(input) { return product(input); },
+    async updateProduct(requestedId, input) { return { kind: 'updated', product: product({ ...input, id: requestedId }) }; },
     ...overrides,
   };
 }
@@ -95,4 +96,52 @@ test('product routes validate input and expose list and detail queries', async (
   assert.equal(missing.statusCode, 404);
   assert.equal(missing.json().error.code, 'PRODUCT_NOT_FOUND');
   await server.close();
+});
+
+test('PATCH /api/v1/products/:productId validates and persists partial updates', async () => {
+  let updated: unknown;
+  const server = buildServer(undefined, undefined, productsDataSource({
+    async updateProduct(requestedId, input) {
+      updated = { requestedId, ...input };
+      return { kind: 'updated', product: product({ ...input, id: requestedId }) };
+    },
+  }));
+  const response = await server.inject({
+    method: 'PATCH', url: `/api/v1/products/${productId}`,
+    payload: { sku: ' sp-box-new ', name: ' Produto atualizado ', category: null, stockQuantity: 8 },
+  });
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(updated, { requestedId: productId, sku: 'SP-BOX-NEW', name: 'Produto atualizado', category: null, stockQuantity: 8 });
+  assert.equal(response.json().product.sku, 'SP-BOX-NEW');
+  assert.equal(response.json().product.category, null);
+  await server.close();
+});
+
+test('PATCH /api/v1/products/:productId rejects duplicate SKU, invalid fields and active collection edits', async () => {
+  const duplicateServer = buildServer(undefined, undefined, productsDataSource({
+    async findProductBySku() { return product({ id: '33333333-3333-4333-8333-333333333333' }); },
+  }));
+  const duplicate = await duplicateServer.inject({ method: 'PATCH', url: `/api/v1/products/${productId}`, payload: { sku: 'OTHER-SKU' } });
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal(duplicate.json().error.code, 'PRODUCT_SKU_ALREADY_EXISTS');
+  await duplicateServer.close();
+
+  const invalidServer = buildServer(undefined, undefined, productsDataSource({ async findWarehouseNode() { return null; } }));
+  for (const payload of [{}, { unknown: true }, { weightKg: 0 }, { stockQuantity: -1 }, { isActive: 'yes' }]) {
+    const invalid = await invalidServer.inject({ method: 'PATCH', url: `/api/v1/products/${productId}`, payload });
+    assert.equal(invalid.statusCode, 400);
+    assert.equal(invalid.json().error.code, 'INVALID_PRODUCT_REQUEST');
+  }
+  const invalidNode = await invalidServer.inject({ method: 'PATCH', url: `/api/v1/products/${productId}`, payload: { warehouseNodeId: '44444444-4444-4444-8444-444444444444' } });
+  assert.equal(invalidNode.statusCode, 404);
+  assert.equal(invalidNode.json().error.code, 'WAREHOUSE_NODE_NOT_FOUND');
+  await invalidServer.close();
+
+  const activeCollectionServer = buildServer(undefined, undefined, productsDataSource({
+    async updateProduct() { return { kind: 'active_collection' }; },
+  }));
+  const activeCollection = await activeCollectionServer.inject({ method: 'PATCH', url: `/api/v1/products/${productId}`, payload: { name: 'Alteração bloqueada' } });
+  assert.equal(activeCollection.statusCode, 409);
+  assert.equal(activeCollection.json().error.code, 'PRODUCT_IN_ACTIVE_COLLECTION');
+  await activeCollectionServer.close();
 });

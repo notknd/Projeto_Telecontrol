@@ -15,7 +15,7 @@ export interface Route extends PersistedRoute {
   stops: { nodeId: string; warehouseNodeId: string; sequence: number; warehouseNode: WarehouseNode; productIds: string[]; items: { orderItemId: string }[] }[];
 }
 export interface Collection { id: string; orderId: string; routeId: string; status: string; startedAt: string; completedAt: string | null; items: { id: string; orderItemId: string; requestedQuantity: number; collectedQuantity: number; collectedAt?: string | null }[] }
-export interface Order { id: string; code: string; status: string; createdAt: string; items: OrderItem[]; routes: Route[]; collections: Collection[] }
+export interface Order { id: string; code: string; status: string; createdAt: string; cancelledAt?: string | null; items: OrderItem[]; routes: Route[]; collections: Collection[] }
 export interface HistoryEntry { collectionId: string; order: { id: string; code: string }; routeId: string; startedAt: string; completedAt: string; itemCount: number; requestedQuantity: number; collectedQuantity: number }
 
 export async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
@@ -51,8 +51,10 @@ export const api = {
   orders: async (_warehouseId?: string) => (await list<Omit<Order, "routes" | "collections"> & { routes?: Route[]; collections?: Collection[] }>("/orders", "orders"))
     .map((order) => ({ ...order, routes: order.routes ?? [], collections: order.collections ?? [], items: order.items.map((item) => ({ ...item, product: item.product ?? ({ id: item.productId, sku: item.productSkuSnapshot, name: item.productNameSnapshot, category: null, weightKg: 0, stockQuantity: 0, warehouseNodeId: "", isActive: true, warehouseNode: nodeFallback("") }) })) })),
   createProduct: async (body: unknown) => (await request<{ product: Product }>("/products", "POST", body)).product,
+  updateProduct: async (id: string, body: unknown) => (await request<{ product: Product }>(`/products/${id}`, "PATCH", body)).product,
   createOrder: async (body: { code: string; items: Array<{ productId: string; requestedQuantity: number }> }) =>
     (await request<{ order: Order }>("/orders", "POST", { code: body.code, items: body.items.map(({ productId, requestedQuantity }) => ({ productId, quantity: requestedQuantity })) })).order,
+  cancelOrder: async (id: string) => (await request<{ order: Order }>(`/orders/${id}/cancel`, "POST")).order,
   calculate: async (orderId: string) => request<{ orderId: string; route: PersistedRoute }>("/routes/calculate", "POST", { orderId }),
   route: async (routeId: string) => (await request<{ route: PersistedRoute }>(`/routes/${routeId}`)).route,
   start: async (orderId: string, routeId: string) => (await request<{ collection: Collection }>("/collections", "POST", { orderId, routeId })).collection,
