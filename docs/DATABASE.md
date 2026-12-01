@@ -21,12 +21,12 @@ O seed usa `upsert` pelas chaves estáveis (`WarehouseNode.code`, par de nós da
 
 | Dado | Quantidade | Finalidade |
 | --- | ---: | --- |
-| Nós | 7 | Uma entrada, uma saída, corredor, cruzamento e três posições de armazenamento. |
-| Arestas dirigidas | 12 | Seis conexões bidirecionais explícitas, em metros. |
-| Produtos | 3 | Um produto por posição de armazenamento. |
-| Pedidos | 3 | `DEMO-SHORT`, `DEMO-MULTI-STOP` e `DEMO-CONVENTIONAL`. |
+| Nós | 15 | Entrada, saída, corredores, cruzamentos e posições de armazenamento. |
+| Arestas dirigidas | 30 | Quinze conexões bidirecionais explícitas, em metros. |
+| Produtos | 15 | Itens distribuídos por posições de armazenamento. |
+| Pedidos | 5 | Pedidos curtos, multi-parada, comparativo e cenários de hardware/periféricos. |
 
-`DEMO-SHORT` tem uma única parada, `DEMO-MULTI-STOP` cobre as três posições e `DEMO-CONVENTIONAL` fornece a mesma seleção em uma ordem convencional. A seed não pré-calcula rotas: o cálculo ocorre pela API ao solicitar na interface. Registros anteriores à coluna `sequence` conservam ordem estável por data/ID; novos pedidos e novas seeds preservam a ordem informada.
+`DEMO-SHORT` tem uma parada; `DEMO-MULTI-STOP` cobre posições variadas; `DEMO-CONVENTIONAL` permite comparar a ordem original com Vizinho Mais Próximo; `DEMO-GAMING-PC` e `DEMO-PERIPHERALS` cobrem cenários maiores. A seed não pré-calcula rotas: o cálculo ocorre pela API ao solicitar na interface. Registros anteriores à coluna `sequence` conservam ordem estável por data/ID; novos pedidos e novas seeds preservam a ordem informada. O cenário comparativo e seus valores esperados estão em [DEMO.md](DEMO.md).
 
 ## Integridade preservada no banco
 

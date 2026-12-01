@@ -4,7 +4,27 @@
 
 O contrato entre a API Fastify e o motor FastAPI é a versão `v1` do endpoint interno. Esta documentação é a fonte de verdade junto dos tipos TypeScript em `services/api/src/engine/contracts.ts` e dos modelos Pydantic em `services/engine/app/main.py`. Alterações incompatíveis devem criar uma nova versão do caminho; mudanças compatíveis devem atualizar documentação e testes no mesmo pull request.
 
-O contrato foi conferido contra o cliente HTTP, o endpoint FastAPI e os testes atuais. A aprovação formal do responsável pelo motor deve ser registrada na revisão do pull request da task #49 antes do fechamento da issue.
+O contrato foi conferido contra as rotas Fastify, os tipos TypeScript, os modelos Pydantic e os testes do repositório. A implementação atual compara a rota SmartPick com uma referência que mantém a ordem dos itens do pedido.
+
+## Índice de endpoints
+
+| Serviço | Método e caminho | Uso |
+| --- | --- | --- |
+| API | `GET /health` | Saúde da API. |
+| API | `POST /api/v1/auth/login` | Autentica usuário local e retorna token de acesso. |
+| API | `GET /api/v1/warehouse` | Consulta o grafo ativo do armazém. |
+| API | `POST /api/v1/warehouse/distance` | Calcula o menor caminho entre dois nós ativos. |
+| API | `POST/PATCH /api/v1/warehouse/nodes` e `.../nodes/:nodeId` | Cria e atualiza nós do armazém. |
+| API | `POST/PATCH /api/v1/warehouse/edges` e `.../edges/:edgeId` | Cria e atualiza conexões dirigidas. |
+| API | `GET /api/v1/products`, `GET /:productId`, `POST /`, `PATCH /:productId` | Consulta e mantém produtos. |
+| API | `GET /api/v1/orders`, `GET /:orderId`, `POST /`, `POST /:orderId/cancel` | Consulta, cria e cancela pedidos. |
+| API | `POST /api/v1/routes/calculate`, `GET /:routeId` | Calcula/compara e consulta rotas. |
+| API | `GET /api/v1/collections/history`, `POST /api/v1/collections`, `GET /:collectionId` | Consulta histórico e inicia/consulta coleta. |
+| API | `PATCH /api/v1/collections/:collectionId/items/:itemId`, `POST /:collectionId/complete` | Atualiza itens e conclui coleta. |
+| Motor interno | `GET /health` | Saúde do motor. |
+| Motor interno | `POST /internal/v1/routes/calculate` | Calcula caminho e ordem de paradas. |
+
+Os caminhos `/:id` nas linhas acima são relativos ao prefixo do recurso indicado. O motor interno não é uma API pública do navegador.
 
 ## Saúde da API principal
 
@@ -66,7 +86,9 @@ Resposta de sucesso (`200`):
     "stops":[{"nodeId":"UUID_POSICAO","sequence":1,"productIds":["UUID_PRODUTO"]}],
     "totalDistanceMeters":9,
     "distanceUnit":"m",
-    "algorithm":{"shortestPath":"dijkstra","visitOrder":"nearest_neighbor"}
+    "algorithm":"DIJKSTRA+NEAREST_NEIGHBOR",
+    "conventionalDistanceMeters":15,
+    "conventionalPathNodeIds":["UUID_ENTRADA","UUID_POSICAO","UUID_SAIDA"]
   }
 }
 ```
@@ -82,7 +104,7 @@ Resposta de sucesso (`200`):
 | Timeout na chamada ou na leitura da resposta do motor | 504 | `ENGINE_TIMEOUT` |
 | Resposta HTTP ou JSON incompatível com o contrato | 502 | `ENGINE_INVALID_RESPONSE` |
 
-O endpoint persiste `Route`, passos, paradas e itens da parada na mesma transação e altera o pedido de `PENDING` para `ROUTED`. Um pedido que já não está pendente não pode receber outro cálculo nesta versão. A rota pode ser consultada por `GET /api/v1/routes/:routeId`.
+O endpoint persiste `Route`, passos, paradas, itens da parada e a rota convencional de referência na mesma transação e altera o pedido de `PENDING` para `ROUTED`. `totalDistanceMeters` e `pathNodeIds` são a rota SmartPick; `conventionalDistanceMeters` e `conventionalPathNodeIds` mantêm a ordem original dos itens. Se não houver caminho convencional completo, os dois últimos campos são `null`, mas uma rota SmartPick válida ainda pode ser persistida. Um pedido que já não está pendente não pode receber outro cálculo nesta versão. A rota pode ser consultada por `GET /api/v1/routes/:routeId`.
 
 ## Cálculo interno de rota
 
