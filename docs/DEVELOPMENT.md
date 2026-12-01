@@ -153,21 +153,31 @@ npm.cmd run dev
 
 ## Testes obrigatórios antes do pull request
 
-Execute na raiz:
+Instale o Chromium do Playwright uma vez:
+
+```powershell
+Set-Location apps/web
+npx playwright install chromium
+Set-Location ../..
+```
+
+Na raiz do repositório, execute:
 
 ```powershell
 .\scripts\test-local.ps1
 ```
 
-O script valida typecheck, testes e build da API; testes do motor; typecheck e build do frontend; e `git diff --check`. Registre no PR qualquer verificação que não foi possível executar.
+O script valida typecheck, testes e build da API; testes do motor; typecheck, build e smoke test de navegador do frontend; e `git diff --check`. O smoke test usa respostas de API simuladas.
 
-Para a prova integrada com Docker, execute também:
+Para construir e testar a integração real com PostgreSQL, API, motor e frontend, execute:
 
 ```powershell
-.\scripts\test-compose.ps1
+\.\scripts\test-integration.ps1
 ```
 
-Ela inicia a composição se necessário, valida saúde do PostgreSQL/API/motor/frontend, confere o histórico Prisma e roda a seed uma segunda vez. A execução não remove volumes nem apaga a massa de demonstração.
+Esse comando usa a composição isolada `smartpick-teste`, com portas e volume próprios, confirma os health checks do banco, API e motor e roda `test:integration` pelo navegador contra os serviços locais. A instância permanece ativa para inspeção; encerre-a com `docker compose -f compose.yaml -f compose.test.yaml -p smartpick-teste down`. Isso mantém o volume de teste. Não use `down -v` se quiser preservar os dados.
+
+O script `scripts/test-compose.ps1` valida separadamente a composição padrão e a idempotência da seed; ele opera sobre o banco padrão do Compose. Os critérios automatizados, os resultados observados e as limitações estão detalhados em [TESTING.md](TESTING.md).
 
 ## Roteiro para apresentação local
 
@@ -202,9 +212,9 @@ Invoke-RestMethod http://127.0.0.1:3000/health
 Invoke-RestMethod http://127.0.0.1:8000/health
 ```
 
-Explique o limite com precisão: nesta etapa estão prontos os serviços, o banco migrado e os dados de demonstração. O fluxo completo de pedido, cálculo de rota e coleta visual ainda depende das próximas issues e não é uma funcionalidade concluída.
+Explique o limite com precisão: o fluxo automatizado de pedido, cálculo de rota e coleta está coberto por testes locais. Isso comprova o comportamento no ambiente de teste, mas não substitui uma demonstração manual do MVP.
 
-O teste manual completo da API cobre: criar produto → criar pedido → calcular rota → iniciar coleta → registrar produtos → concluir pedido → consultar histórico. A prova integrada automatizada ainda valida infraestrutura, migração e seed; a validação ponta a ponta dos novos endpoints deve acompanhar a evolução do frontend.
+O teste integrado de navegador cobre a criação do pedido, cálculo de rota, coleta, persistência do histórico, operações de produto e cenários extremos de roteirização. Consulte [TESTING.md](TESTING.md) para ver o escopo exato e as limitações.
 
 ## Desenvolvimento por issue
 

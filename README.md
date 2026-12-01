@@ -6,7 +6,7 @@ Aplicação para organizar pedidos e apoiar a coleta em armazéns. O frontend Vu
 
 A interface conectada consulta produtos e pedidos, calcula e persiste uma rota, inicia a coleta, registra a quantidade total de cada item e atualiza o histórico. A API também tem endpoints para cadastro de produtos e pedidos.
 
-O mapa 2D e as telas de cadastro ainda não foram adaptados à API consolidada. A tela atual apresenta a sequência de nós retornada pelo motor.
+O frontend consulta a API para exibir o armazém, calcular rotas, acompanhar coletas e consultar o histórico. O fluxo integrado de pedidos e coleta é coberto por testes de navegador contra a API e o banco locais.
 
 ## Executar com Docker Compose
 
@@ -45,9 +45,30 @@ npm --prefix apps/web run dev
 
 ## Verificações
 
+Instale o navegador do Playwright uma vez antes de executar os testes de interface:
+
 ```bash
-npm --prefix services/api run build
-npm --prefix apps/web run build
+cd apps/web
+npx playwright install chromium
+cd ../..
 ```
 
-Consulte [contratos da API](docs/API.md), [modelo de dados](docs/DATA_MODEL.md) e [desenvolvimento local](docs/DEVELOPMENT.md).
+Na raiz do repositório, rode as verificações de cada serviço e o smoke test do frontend:
+
+```powershell
+.\scripts\test-local.ps1
+```
+
+Para subir a composição isolada, verificar a saúde dos serviços e executar o fluxo real de ponta a ponta:
+
+```powershell
+.\scripts\test-integration.ps1
+```
+
+O ambiente de integração usa portas próprias (`15173` frontend, `13000` API, `18000` motor, `55432` banco) e o projeto Compose `smartpick-teste`. Para encerrá-lo sem apagar os dados de teste:
+
+```powershell
+docker compose -f compose.yaml -f compose.test.yaml -p smartpick-teste down
+```
+
+As mesmas verificações são executadas automaticamente em pushes e pull requests pelo [workflow de qualidade](.github/workflows/quality.yml). Os comandos e resultados validados estão em [TESTING.md](docs/TESTING.md). Consulte também [contratos da API](docs/API.md), [modelo de dados](docs/DATA_MODEL.md) e [desenvolvimento local](docs/DEVELOPMENT.md).

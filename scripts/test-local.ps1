@@ -17,7 +17,7 @@ function Invoke-Check([string]$Name, [string]$Path, [string[]]$Commands) {
 
 Invoke-Check 'API' (Join-Path $projectRoot 'services/api') @('npm.cmd run typecheck', 'npm.cmd test', 'npm.cmd run build')
 Invoke-Check 'Motor' (Join-Path $projectRoot 'services/engine') @('.\.venv\Scripts\python.exe -m pytest')
-Invoke-Check 'Frontend' (Join-Path $projectRoot 'apps/web') @('npm.cmd run typecheck', 'npm.cmd run build')
+Invoke-Check 'Frontend' (Join-Path $projectRoot 'apps/web') @('npm.cmd run typecheck', 'npm.cmd run build', 'npm.cmd run test:e2e')
 
 Push-Location $projectRoot
 try {

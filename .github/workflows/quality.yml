@@ -1,0 +1,84 @@
+name: Quality checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install API dependencies
+        run: npm ci
+        working-directory: services/api
+
+      - name: Generate Prisma client
+        run: npx prisma generate --schema prisma/schema.prisma
+        working-directory: services/api
+
+      - name: Check, test, and build API
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+        working-directory: services/api
+
+      - name: Install route engine test dependencies
+        run: python -m pip install -r requirements-dev.txt
+        working-directory: services/engine
+
+      - name: Test route engine
+        run: python -m pytest
+        working-directory: services/engine
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: apps/web
+
+      - name: Check and build frontend
+        run: |
+          npm run typecheck
+          npm run build
+        working-directory: apps/web
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: apps/web
+
+      - name: Test frontend smoke flow
+        run: npm run test:e2e
+        working-directory: apps/web
+
+      - name: Start isolated integration stack
+        run: docker compose -f compose.yaml -f compose.test.yaml -p smartpick-ci up -d --build --wait --wait-timeout 180
+
+      - name: Verify integration service health
+        run: |
+          docker compose -f compose.yaml -f compose.test.yaml -p smartpick-ci exec -T db pg_isready -U smartpick_test -d smartpick_test
+          curl --fail http://127.0.0.1:13000/health
+          curl --fail http://127.0.0.1:18000/health
+          curl --fail http://127.0.0.1:15173
+
+      - name: Test integrated browser and API flow
+        run: npm run test:integration
+        working-directory: apps/web
+        env:
+          WEB_TEST_URL: http://127.0.0.1:15173
+
+      - name: Stop isolated integration stack
+        if: always()
+        run: docker compose -f compose.yaml -f compose.test.yaml -p smartpick-ci down
